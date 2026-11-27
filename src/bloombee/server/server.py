@@ -780,6 +780,8 @@ class ModuleContainer(threading.Thread):
                     min_batch_size=min_batch_size,
                     max_batch_size=max_batch_size,
                 )
+                # Where LoRA training loads embeddings / norm / lm_head from (server/lora_train.py)
+                blocks[module_uid].model_source = (converted_model_name_or_path, revision, token, cache_dir)
 
             merge_inference_pools_inplace(blocks)
 

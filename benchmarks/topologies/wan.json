@@ -1,0 +1,105 @@
+{
+ "_about": "Home client; workers in four regions, each 2-stage chain inside one region (1 Gbit/s).",
+ "nodes": {
+  "client": {
+   "site": "home",
+   "up_mbit": 100,
+   "down_mbit": 500
+  },
+  "w00": {
+   "site": "east",
+   "up_mbit": 1000,
+   "down_mbit": 1000
+  },
+  "w01": {
+   "site": "east",
+   "up_mbit": 1000,
+   "down_mbit": 1000
+  },
+  "w02": {
+   "site": "west",
+   "up_mbit": 1000,
+   "down_mbit": 1000
+  },
+  "w03": {
+   "site": "west",
+   "up_mbit": 1000,
+   "down_mbit": 1000
+  },
+  "w04": {
+   "site": "europe",
+   "up_mbit": 1000,
+   "down_mbit": 1000
+  },
+  "w05": {
+   "site": "europe",
+   "up_mbit": 1000,
+   "down_mbit": 1000
+  },
+  "w06": {
+   "site": "asia",
+   "up_mbit": 1000,
+   "down_mbit": 1000
+  },
+  "w07": {
+   "site": "asia",
+   "up_mbit": 1000,
+   "down_mbit": 1000
+  },
+  "w08": {
+   "site": "east",
+   "up_mbit": 1000,
+   "down_mbit": 1000
+  },
+  "w09": {
+   "site": "east",
+   "up_mbit": 1000,
+   "down_mbit": 1000
+  },
+  "w10": {
+   "site": "west",
+   "up_mbit": 1000,
+   "down_mbit": 1000
+  },
+  "w11": {
+   "site": "west",
+   "up_mbit": 1000,
+   "down_mbit": 1000
+  },
+  "w12": {
+   "site": "europe",
+   "up_mbit": 1000,
+   "down_mbit": 1000
+  },
+  "w13": {
+   "site": "europe",
+   "up_mbit": 1000,
+   "down_mbit": 1000
+  },
+  "w14": {
+   "site": "asia",
+   "up_mbit": 1000,
+   "down_mbit": 1000
+  },
+  "w15": {
+   "site": "asia",
+   "up_mbit": 1000,
+   "down_mbit": 1000
+  }
+ },
+ "latency_ms": {
+  "home|east": 20,
+  "home|west": 40,
+  "home|europe": 55,
+  "home|asia": 90,
+  "east|west": 35,
+  "east|europe": 40,
+  "east|asia": 85,
+  "west|europe": 70,
+  "west|asia": 55,
+  "europe|asia": 80
+ },
+ "same_site_latency_ms": 1,
+ "default_latency_ms": 50,
+ "peers": {}
+}

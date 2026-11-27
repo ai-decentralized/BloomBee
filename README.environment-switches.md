@@ -19,7 +19,7 @@ BloomBee has a lot of runtime switches behind `BLOOMBEE_*` environment variables
 
 ## LoRA Training (workers)
 
-Start workers with `BLOOMBEE_ENABLE_LORA=1` to serve `DistributedLoRA` training. Client options (`train_step(micro_batches=...)`, `boundary_compression=...`) are Python arguments, see `examples/train_lora.py`.
+Start workers with `BLOOMBEE_ENABLE_LORA=1` to serve `DistributedLoRA` training (client-side or worker-side, see `benchmarks/LORA_TRAINING.md`). Client options (`train_step(micro_batches=...)`, `boundary_compression=...`) are Python arguments, see `examples/train_lora.py`.
 
 | Variable | Default | What it does |
 |---|---|---|
@@ -32,6 +32,12 @@ Start workers with `BLOOMBEE_ENABLE_LORA=1` to serve `DistributedLoRA` training.
 | `BLOOMBEE_SIM_LINK` | unset | Client-side benchmark knob `"<latency_ms>,<bandwidth_mbit>"`: delays every LoRA message by latency + bytes/bandwidth to emulate internet peers on one machine. Also used by `benchmarks/benchmark_lora.py --sim-link`. |
 | `BLOOMBEE_SIM_COMPUTE` | unset | Benchmark-only worker mode `"<fwd_s>,<bwd_s>[,<fixed_s>]"` (seconds per layer-token of forward and of backward, plus a fixed cost per task): the worker skips the model math and sleeps that long, keeping all protocol state, so many workers can be emulated on few GPUs. Outputs are zeros. |
 | `BLOOMBEE_LORA_TIMING_LOG` | unset | File to which each LoRA task appends `op layers tokens seconds` (used to calibrate `BLOOMBEE_SIM_COMPUTE`). |
+| `BLOOMBEE_LORA_TRAIN_BYTES` | 1/4 of GPU memory | Worker-side training (`WorkerLoRATrainer`): budget for the adapters, gradient sums, optimizer state and rollback snapshot of all training jobs. A job that does not fit is refused. |
+| `BLOOMBEE_LORA_TRAIN_TTL` | `3600` | Seconds of inactivity after which a worker drops a training job (its adapters and optimizer state). |
+| `BLOOMBEE_LORA_SLOWDOWN` | `1` | Benchmark only: emulate a GPU this many times slower (each LoRA task runs, then sleeps the difference). |
+| `BLOOMBEE_SIM_NET` | unset | Benchmark only: network topology JSON (`benchmarks/topologies/`). Every LoRA message, client or worker to worker, waits for its sender's uplink and the site-to-site latency. |
+| `BLOOMBEE_SIM_NODE` | `client` | This process's node name in the topology. |
+| `BLOOMBEE_SIM_NET_STATS` | unset | File to which each emulated message appends `src dst bytes`. |
 
 ## Micro-Batching, Overlap, and Server-to-Server Push
 

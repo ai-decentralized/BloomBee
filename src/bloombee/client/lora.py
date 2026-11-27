@@ -20,7 +20,7 @@ from torch.autograd.function import once_differentiable
 
 from bloombee.client.remote_sequential import RemoteSequential
 from bloombee.server.lora import LoRAService
-from bloombee.utils import lora_codec, sim_link
+from bloombee.utils import lora_codec, sim_link, sim_net
 from bloombee.utils.hivemind_compat import MSGPackSerializer
 from bloombee.utils.lora import (
     LORA_NAMESPACE,
@@ -47,7 +47,9 @@ async def _call_lora(manager, span, inputs, metadata):
         )
     if not parts:
         parts.append(runtime_pb2.ExpertRequest(uid=uid, metadata=packed))
-    await sim_link.account_send(sum(part.ByteSize() for part in parts))
+    nbytes = sum(part.ByteSize() for part in parts)
+    await sim_net.send(span.peer_id, nbytes)
+    await sim_link.account_send(nbytes)
     responses = await asyncio.wait_for(
         stub.rpc_lora_stream(iter_as_aiter(parts)), timeout=manager.config.connect_timeout
     )

@@ -1,0 +1,93 @@
+{
+ "_about": "Every node on its own home line: 200 Mbit/s up, 40 ms between any two.",
+ "nodes": {
+  "client": {
+   "site": "client",
+   "up_mbit": 100,
+   "down_mbit": 300
+  },
+  "w00": {
+   "site": "w00",
+   "up_mbit": 200,
+   "down_mbit": 500
+  },
+  "w01": {
+   "site": "w01",
+   "up_mbit": 200,
+   "down_mbit": 500
+  },
+  "w02": {
+   "site": "w02",
+   "up_mbit": 200,
+   "down_mbit": 500
+  },
+  "w03": {
+   "site": "w03",
+   "up_mbit": 200,
+   "down_mbit": 500
+  },
+  "w04": {
+   "site": "w04",
+   "up_mbit": 200,
+   "down_mbit": 500
+  },
+  "w05": {
+   "site": "w05",
+   "up_mbit": 200,
+   "down_mbit": 500
+  },
+  "w06": {
+   "site": "w06",
+   "up_mbit": 200,
+   "down_mbit": 500
+  },
+  "w07": {
+   "site": "w07",
+   "up_mbit": 200,
+   "down_mbit": 500
+  },
+  "w08": {
+   "site": "w08",
+   "up_mbit": 200,
+   "down_mbit": 500
+  },
+  "w09": {
+   "site": "w09",
+   "up_mbit": 200,
+   "down_mbit": 500
+  },
+  "w10": {
+   "site": "w10",
+   "up_mbit": 200,
+   "down_mbit": 500
+  },
+  "w11": {
+   "site": "w11",
+   "up_mbit": 200,
+   "down_mbit": 500
+  },
+  "w12": {
+   "site": "w12",
+   "up_mbit": 200,
+   "down_mbit": 500
+  },
+  "w13": {
+   "site": "w13",
+   "up_mbit": 200,
+   "down_mbit": 500
+  },
+  "w14": {
+   "site": "w14",
+   "up_mbit": 200,
+   "down_mbit": 500
+  },
+  "w15": {
+   "site": "w15",
+   "up_mbit": 200,
+   "down_mbit": 500
+  }
+ },
+ "default_latency_ms": 40,
+ "same_site_latency_ms": 0.25,
+ "peers": {}
+}

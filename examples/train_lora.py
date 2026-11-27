@@ -1,5 +1,10 @@
 """Standard LoRA on BloomBee workers; client AdamW and explicit accumulation.
 
+With --worker_chains N the adapters and AdamW live on the workers instead: N chains of workers
+train on their own batches (activations go worker to worker, the last worker computes the loss)
+and merge every --sync_period steps, Decoupled-DiLoCo style. --freeze_a is recommended then:
+merging chains is exact in B x A only with a shared A.
+
 Input: local JSONL records {"text": "..."}. Concatenate with EOS, chunk into
 unpadded fixed-length causal sequences. All workers need BLOOMBEE_ENABLE_LORA=1.
 """
@@ -64,7 +69,13 @@ def main():
         choices=("peer", "client"),
         help="Replicated spans: peer (replicas pull adapters from one seed, a leader sums gradients) or client",
     )
+    parser.add_argument("--worker_chains", type=int, default=0, help="train on the workers with this many chains")
+    parser.add_argument("--sync_period", type=int, default=8, help="worker chains: steps between merges (H)")
+    parser.add_argument("--sync_mode", default="decoupled", choices=("blocking", "decoupled"))
+    parser.add_argument("--quorum", type=int, default=1, help="worker chains: chains needed before a merge")
     args = parser.parse_args()
+    if args.worker_chains and (args.resume_checkpoint or args.gradient_accumulation_steps != 1):
+        raise ValueError("Worker-side training resumes from --resume_adapter only and uses --micro_batches")
     if min(args.steps, args.batch_size, args.gradient_accumulation_steps) < 1 or args.seq_len < 2:
         raise ValueError("steps, batch and accumulation must be positive; seq_len must be >=2")
     if args.checkpoint_every < 0:
@@ -132,6 +143,12 @@ def main():
             replica_sync=args.replica_sync,
         )
     model.to(args.device).train()
+    if args.worker_chains:
+        try:
+            train_on_workers(model, chunks, args)
+        finally:
+            model.remote_layers.sequence_manager.shutdown()
+        return
     parameters = [p for p in model.parameters() if p.requires_grad]
     optimizer = torch.optim.AdamW(parameters, lr=args.lr)
     start = time.perf_counter()
@@ -193,6 +210,40 @@ def main():
         )
     finally:
         model.remote_layers.sequence_manager.shutdown()
+
+
+def train_on_workers(model, chunks, args):
+    from bloombee.client.lora_worker_train import WorkerLoRATrainer
+
+    def batch(chain, step):  # deterministic, so a step redone after a failure sees the same data
+        generator = torch.Generator().manual_seed(args.seed * 1000003 + step * args.worker_chains + chain)
+        return chunks[torch.randint(len(chunks), (args.batch_size,), generator=generator)]
+
+    trainer = WorkerLoRATrainer(
+        model, chains=args.worker_chains, micro_batches=min(args.micro_batches, args.batch_size), lr=args.lr,
+        sync_period=args.sync_period, sync_mode=args.sync_mode, quorum=args.quorum,
+        codec=args.boundary_compression, seed=args.seed,
+    )  # fmt: skip
+    start = time.perf_counter()
+    try:
+        history = trainer.fit(batch, args.steps)
+        trainer.pull_global()
+    finally:
+        trainer.close()
+    for record in history["steps"]:
+        print(f"chain={record['chain']} step={record['step'] + 1} loss={record['loss']:.6f}", flush=True)
+    model.save_pretrained(args.output)
+    (args.output / "training.json").write_text(
+        json.dumps(
+            dict(
+                model=args.model, steps=args.steps, chains=args.worker_chains, sync_period=args.sync_period,
+                losses=history["steps"], syncs=len(history["syncs"]), recoveries=history["recoveries"],
+                elapsed_s=time.perf_counter() - start, seed=args.seed,
+            ),
+            indent=2,
+        )  # fmt: skip
+        + "\n"
+    )
 
 
 if __name__ == "__main__":

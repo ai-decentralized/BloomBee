@@ -47,7 +47,7 @@ from hivemind.proto import runtime_pb2
 from hivemind.utils.asyncio import iter_as_aiter
 from hivemind.utils.streaming import split_for_streaming
 
-from bloombee.utils import lora_codec
+from bloombee.utils import lora_codec, sim_net
 from bloombee.utils.hivemind_compat import MSGPackSerializer, P2PContext, PeerID, ServicerBase, get_logger
 from bloombee.data_structures import parse_uid
 from bloombee.utils.lora import (
@@ -400,6 +400,8 @@ def _parse_sim_compute(value):
 
 
 _SIM_COMPUTE = _parse_sim_compute(os.getenv("BLOOMBEE_SIM_COMPUTE", ""))
+# Benchmark-only: emulate a GPU this many times slower (the real math runs, then the task sleeps).
+_SLOWDOWN = float(os.getenv("BLOOMBEE_LORA_SLOWDOWN", "1"))
 _TIMING_LOG = os.getenv("BLOOMBEE_LORA_TIMING_LOG")
 
 
@@ -446,18 +448,26 @@ def run_lora_task(backend, first, meta, *tensors):
     """Executed by the Runtime. `first` is x (forward/stateless), dY (backward) or a dummy."""
     _prune()
     backends = [_BACKENDS[name] for name in meta["uid"].split(" ")]
-    if _SIM_COMPUTE is not None:
-        return _simulate(backends, first, meta, tensors)
-    if _TIMING_LOG is None:
-        return _execute(backends, first, meta, tensors)
+    if meta["op"].startswith("train_"):  # worker-resident training (server/lora_train.py)
+        from bloombee.server import lora_train
+
+        execute = lora_train.run
+    else:
+        execute = _simulate if _SIM_COMPUTE is not None else _execute
+    if _TIMING_LOG is None and _SLOWDOWN <= 1:
+        return execute(backends, first, meta, tensors)
     if first.is_cuda:
         torch.cuda.synchronize(first.device)
     start = time.perf_counter()
-    result = _execute(backends, first, meta, tensors)
+    result = execute(backends, first, meta, tensors)
     if first.is_cuda:
         torch.cuda.synchronize(first.device)
-    with open(_TIMING_LOG, "a") as log:  # op, layers, tokens, seconds
-        log.write(f"{meta['op']} {len(backends)} {first.shape[0] * first.shape[1]} {time.perf_counter() - start:.6f}\n")
+    elapsed = time.perf_counter() - start
+    if _SLOWDOWN > 1 and _SIM_COMPUTE is None:
+        time.sleep((_SLOWDOWN - 1) * elapsed)  # in the Runtime thread: the worker stays busy
+    if _TIMING_LOG is not None:
+        with open(_TIMING_LOG, "a") as log:  # op, layers, tokens, seconds
+            log.write(f"{meta['op']} {len(backends)} {first.shape[0] * first.shape[1]} {elapsed:.6f}\n")
     return result
 
 
@@ -582,6 +592,7 @@ async def _peer_request(p2p, peer, uid, metadata, tensors, request_timeout):
         )
     parts = parts or [runtime_pb2.ExpertRequest(uid=uid, metadata=packed)]
     response_meta = {}
+    await sim_net.send(peer, sum(part.ByteSize() for part in parts))
 
     async def stream():
         nonlocal response_meta
@@ -776,9 +787,23 @@ class LoRAService(ServicerBase):
             if outputs and codec != "none" and op in ("forward", "backward", "stateless"):
                 outputs = (*lora_codec.encode(outputs[0], codec), *outputs[1:])
             packed = MSGPackSerializer.dumps(response_meta)
-            if not outputs:
-                yield runtime_pb2.ExpertResponse(metadata=packed)
+            messages = []
             for tensor in outputs:
                 wire = serialize_torch_tensor(tensor.detach().cpu().contiguous(), runtime_pb2.CompressionType.NONE)
-                for part in split_for_streaming(wire, DEFAULT_MAX_MSG_SIZE):
-                    yield runtime_pb2.ExpertResponse(tensors=[part], metadata=packed)
+                messages.extend(
+                    runtime_pb2.ExpertResponse(tensors=[part], metadata=packed)
+                    for part in split_for_streaming(wire, DEFAULT_MAX_MSG_SIZE)
+                )
+            messages = messages or [runtime_pb2.ExpertResponse(metadata=packed)]
+            await sim_net.send(context.remote_id, sum(m.ByteSize() for m in messages))
+            for message in messages:
+                yield message
+
+    async def rpc_lora_train(
+        self, requests: AsyncIterator[runtime_pb2.ExpertRequest], context: P2PContext
+    ) -> AsyncIterator[runtime_pb2.ExpertResponse]:
+        """Worker-resident training: see server/lora_train.py."""
+        from bloombee.server import lora_train
+
+        async for response in lora_train.handle_stream(self, requests, context):
+            yield response
