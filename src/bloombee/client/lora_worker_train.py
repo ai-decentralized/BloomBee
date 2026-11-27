@@ -481,8 +481,8 @@ class WorkerLoRATrainer:
             return
         if self.config.chains == 1:  # the chain's own adapters, fetched alongside training
             values = []
-            for stage in self.chains[chain]:
-                tensors, _ = await self._call(stage, chain, "train_export")
+            for stage in self.chains[0]:
+                tensors, _ = await self._call(stage, 0, "train_export")
                 values.extend(tensors[:-1])
         else:
             values = [t.clone() for t in self._global_slice(0, self.num_layers)]

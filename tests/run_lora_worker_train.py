@@ -138,7 +138,8 @@ def main():
             trainer = WorkerLoRATrainer(model, chains=1, micro_batches=2, optimizer="sgd", lr=0.5, clip=1.0)
             worst = 0.0
             for step, ids in enumerate(data):
-                loss = trainer.train_step(ids)
+                trainer.fit(lambda chain, step_: ids, 1, final_sync=False, snapshot_every=2)
+                loss = trainer.history["steps"][-1]["loss"]
                 optimizer.zero_grad(set_to_none=True)
                 result = reference(ids.cuda(), labels=ids.cuda(), use_cache=False)
                 result.loss.backward()
@@ -146,6 +147,7 @@ def main():
                 optimizer.step()
                 worst = max(worst, abs(loss - float(result.loss)))
                 assert abs(loss - float(result.loss)) < 2e-3, (name, step, loss, float(result.loss))
+            assert [s["step"] for s in trainer.history["snapshots"]] == [2, 4, 6]
             trainer.pull_global()
             ref_params = dict(reference.named_parameters())
             error, moved = 0.0, 0.0

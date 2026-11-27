@@ -25,6 +25,7 @@ Workers are only launched on GPUs that look idle; the check repeats before each 
 """
 
 import argparse
+import hashlib
 import json
 import os
 import random
@@ -34,6 +35,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import uuid
 from pathlib import Path
 
@@ -123,12 +125,16 @@ def make_random_checkpoint(path, layers, hidden, vocab, seq):
 
 
 def build_dataset(args, vocab):
-    """Return (train, eval) LongTensors of shape [n, seq]."""
+    """Return (train, eval) LongTensors of shape [n, seq]. The held-out sequences are the same for
+    every run with the same data, seed and --eval-batches, whatever it trains on."""
     generator = torch.Generator().manual_seed(args.seed)
     chains = args.chains if args.mode == "worker" else 1  # each chain trains on its own batches
-    needed = args.batch * (args.warmup + args.steps) * chains + args.batch * args.eval_batches
+    split = args.batch * (args.warmup + args.steps) * chains
+    held = args.batch * args.eval_batches
+    needed = split + held
     if args.random:
         data = torch.randint(0, vocab, (needed, args.seq), generator=generator)
+        data = torch.cat((data[held:], data[:held]))  # held-out: the first draws of every run
     else:
         from transformers import AutoTokenizer
 
@@ -147,8 +153,9 @@ def build_dataset(args, vocab):
         if count < needed:
             raise ValueError(f"Corpus has {count} sequences of {args.seq}; need {needed}")
         chunks = torch.tensor(tokens[: count * args.seq]).view(count, args.seq)
-        data = chunks[torch.randperm(count, generator=generator)[:needed]]
-    split = args.batch * (args.warmup + args.steps) * chains
+        order = torch.randperm(count, generator=generator)
+        # Held-out from the end of the shuffle, training data from its start.
+        data = torch.cat((chunks[order[:split]], chunks[order[count - held :]]))
     return data[:split], data[split:]
 
 
@@ -592,6 +599,8 @@ def run_worker_mode(lora, train, held_out, args, swarm):
     report["curve"] = evaluate_curve(
         lora, [*history["snapshots"], final], held_out, args, tokens_at
     )
+    trainer.pull_global()
+    lora.save_pretrained(args.output / "final-adapter")
     trainer.close()
     # every step including warmup, in step order, to line up with the single-GPU reference
     return report, [s["loss"] for s in sorted(history["steps"], key=lambda s: s["step"])]
@@ -709,6 +718,7 @@ def main():
         commit=git.stdout.strip() or ((REPO / ".commit").read_text().strip() if (REPO / ".commit").exists() else ""),
         args={k: (str(v) if isinstance(v, Path) else v) for k, v in vars(args).items()},
         devices=[r[1] for r in nvidia_smi("index,name")],
+        held_out_sha256=hashlib.sha256(held_out.numpy().tobytes()).hexdigest()[:16],
         tokens_per_step=args.batch * args.seq,
         status="running",
     )
@@ -811,6 +821,7 @@ def main():
                 lora, snapshots, held_out, args, lambda snap: snap["step"] * args.batch * args.seq
             )
             median = statistics.median(times)
+            lora.save_pretrained(args.output / "final-adapter")
             report.update(
                 step_time_s_median=round(median, 4),
                 step_time_s_all=[round(t, 4) for t in times],
@@ -839,7 +850,11 @@ def main():
     except BaseException as error:
         report.update(status="failed", error=repr(error))
         (args.output / "result.json").write_text(json.dumps(report, indent=2) + "\n")
-        raise
+        traceback.print_exc()
+        swarm.stop()
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(1)  # background P2P threads can keep a failed process alive indefinitely
     finally:
         swarm.stop()
     if args.reference:
