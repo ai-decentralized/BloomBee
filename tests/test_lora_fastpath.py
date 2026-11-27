@@ -328,3 +328,42 @@ def test_boundary_codecs_keep_tiny_gradients(codec):
     grad = (torch.randn(2, 8, 64) * 1e-6).half()  # typical activation-gradient magnitude
     back = lora_codec.decode(lora_codec.encode(grad, codec), codec, torch.float16)
     assert (back.float() - grad.float()).norm() / grad.float().norm() < 0.03
+
+
+@pytest.mark.parametrize("accumulate", [None, "t" * 32])
+def test_client_retries_cut_off_replies_without_double_counting(monkeypatch, accumulate):
+    """A forward whose reply is cut short is repeated with a new cache; a lost backward reply is
+    recomputed only when no worker-side gradient sum could count it twice."""
+    import asyncio
+
+    from bloombee.client import lora as client
+
+    calls = []
+
+    async def flaky(manager, span, inputs, metadata):
+        calls.append((metadata["op"], metadata["cache_id"]))
+        if [op for op, _ in calls].count(metadata["op"]) == 1 and metadata["op"] != "stateless":
+            raise client.IncompleteReply("cut")
+        x = torch.zeros(1, 2, 8)
+        return [x] if metadata["op"] == "forward" else [x, torch.zeros(2, 8)], {"version": 2}
+
+    monkeypatch.setattr(client, "_call_lora", flaky)
+    call = client._SpanCall.__new__(client._SpanCall)
+    call.__dict__.update(
+        manager=None, span=None, metadata=dict(version=2), cache_id="a" * 32, codec="none", adapter_wire="float32",
+        accumulate=accumulate, pull_from=None, adapters={}, key="k", version="v",
+    )  # fmt: skip
+    x, parameter = torch.zeros(1, 2, 8), torch.zeros(2, 8)
+
+    async def main():
+        await call._forward(x, (parameter,), send=False)
+        assert calls[0][1] != calls[1][1] == call.cache_id
+        if accumulate:
+            with pytest.raises(client.IncompleteReply):
+                await call.backward(x, x, (parameter,))
+            assert [op for op, _ in calls][-1] == "backward"
+        else:
+            await call.backward(x, x, (parameter,))
+            assert [op for op, _ in calls][-2:] == ["backward", "stateless"]
+
+    asyncio.run(main())

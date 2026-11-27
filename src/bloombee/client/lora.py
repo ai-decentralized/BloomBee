@@ -33,6 +33,10 @@ from bloombee.utils.lora import (
 from bloombee.utils.lossless_transport import deserialize_tensor_stream, serialize_torch_tensor
 
 
+class IncompleteReply(ConnectionError):
+    """The reply ended early (the transport reports a broken stream as a normal end)."""
+
+
 async def _call_lora(manager, span, inputs, metadata):
     """One LoRA RPC to a span's worker. Returns (tensors, response metadata)."""
     stub = LoRAService.get_stub(manager.state.p2p, span.peer_id, namespace=LORA_NAMESPACE)
@@ -66,7 +70,15 @@ async def _call_lora(manager, span, inputs, metadata):
             if response.tensors:
                 yield response.tensors
 
-    result = await deserialize_tensor_stream(checked())
+    try:
+        result = await deserialize_tensor_stream(checked())
+    except RuntimeError as error:
+        if "is invalid for input of size" not in str(error):  # a tensor missing its last parts
+            raise
+        raise IncompleteReply(f"Truncated LoRA reply from {span.peer_id}: {error}") from None
+    expected = response_meta.get("tensor_count")  # absent from workers that predate it
+    if not response_meta or (expected is not None and len(result) != expected):
+        raise IncompleteReply(f"Incomplete LoRA reply from {span.peer_id}: {len(result)} tensors, expected {expected}")
     sim_link.account_receive(received)
     delay = sim_link.link_delay(received, "down")
     if delay:
@@ -132,9 +144,16 @@ class _SpanCall:
         return [lora_codec.decode(tensors[:k], self.codec, dtype), *tensors[k:]]
 
     async def _forward(self, inputs, parameters, send):
-        for _ in range(3):
+        for attempt in range(3):
             tensors = (*self._encode(inputs), *self._wire_params(parameters)) if send else tuple(self._encode(inputs))
-            result, response = await _call_lora(self.manager, self.span, tensors, self._meta("forward"))
+            try:
+                result, response = await _call_lora(self.manager, self.span, tensors, self._meta("forward"))
+            except IncompleteReply:
+                if attempt == 2:
+                    raise
+                if self.cache_id is not None:  # the worker may hold the lost call's cache: use a new one
+                    self.cache_id = uuid.uuid4().hex
+                continue
             miss = response.get("cache_miss")
             if miss is None:
                 break
@@ -192,10 +211,15 @@ class _SpanCall:
     async def backward(self, grad_outputs, inputs, parameters):
         gradients = None
         if self.cache_id is not None:
-            gradients, response = await _call_lora(
-                self.manager, self.span, tuple(self._encode(grad_outputs)), self._meta("backward")
-            )
-            if response.get("cache_miss"):
+            try:
+                gradients, response = await _call_lora(
+                    self.manager, self.span, tuple(self._encode(grad_outputs)), self._meta("backward")
+                )
+                if response.get("cache_miss"):
+                    gradients = None
+            except IncompleteReply:
+                if self.accumulate:  # the worker may already have added these gradients to its sum
+                    raise
                 gradients = None
         if gradients is None:  # expired / evicted / restarted worker: same result, recomputed
             tensors = (*self._encode(inputs), *self._encode(grad_outputs), *self._wire_params(parameters))

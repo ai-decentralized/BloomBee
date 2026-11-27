@@ -468,7 +468,15 @@ def evaluate(model, data, batch):
     total, count = 0.0, 0
     for ids in data.split(batch):
         ids = ids.cuda()
-        total += float(model(input_ids=ids, labels=ids, use_cache=False).loss) * len(ids)
+        for attempt in range(3):  # a dropped reply must not discard a whole benchmark run
+            try:
+                loss = float(model(input_ids=ids, labels=ids, use_cache=False).loss)
+                break
+            except Exception as error:
+                if attempt == 2:
+                    raise
+                print(f"evaluation batch failed, retrying: {error!r}", flush=True)
+        total += loss * len(ids)
         count += len(ids)
     return total / max(count, 1)
 
@@ -611,7 +619,8 @@ def run_reference(model_path, adapter_dir, train, held_out, args, *, freeze_a=Fa
     from transformers import AutoModelForCausalLM
 
     torch.manual_seed(args.seed)
-    base = AutoModelForCausalLM.from_pretrained(model_path, dtype=torch.float16, attn_implementation="sdpa").cuda()
+    dtype = getattr(torch, args.reference_dtype)
+    base = AutoModelForCausalLM.from_pretrained(model_path, dtype=dtype, attn_implementation="sdpa").cuda()
     model = PeftModel.from_pretrained(base, adapter_dir, is_trainable=True)
     for name, parameter in model.named_parameters():
         if ".lora_" in name:
@@ -660,6 +669,8 @@ def main():
     parser.add_argument("--sim-link", default="", help="'<latency_ms>,<mbit>' simulated client link")
     parser.add_argument("--reference", action="store_true", help="also train HF+PEFT and compare (accuracy gate)")
     parser.add_argument("--no-full-reference", action="store_true", help="skip the full-LoRA run with --freeze-a")
+    parser.add_argument("--reference-dtype", dest="reference_dtype", default="float16", choices=("float16", "float32"),
+                        help="base weights of the PEFT reference; float32 shows which side loses precision")
     parser.add_argument("--mode", choices=("client", "worker"), default="client",
                         help="client: adapters and optimizer on the client; worker: on the workers (chains)")
     parser.add_argument("--chains", type=int, default=1, help="worker mode: independently training chains")

@@ -786,7 +786,8 @@ class LoRAService(ServicerBase):
                 outputs = (*outputs[:lead], *(g.to(torch.bfloat16) for g in outputs[lead:]))
             if outputs and codec != "none" and op in ("forward", "backward", "stateless"):
                 outputs = (*lora_codec.encode(outputs[0], codec), *outputs[1:])
-            packed = MSGPackSerializer.dumps(response_meta)
+            # A reply cut short by the transport looks like a normal end of stream: say what to expect.
+            packed = MSGPackSerializer.dumps({**response_meta, "tensor_count": len(outputs)})
             messages = []
             for tensor in outputs:
                 wire = serialize_torch_tensor(tensor.detach().cpu().contiguous(), runtime_pb2.CompressionType.NONE)
