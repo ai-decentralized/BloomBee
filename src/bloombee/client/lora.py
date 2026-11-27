@@ -526,7 +526,8 @@ class DistributedLoRA(nn.Module):
         return self.model(*args, **kwargs)
 
     def train_step(
-        self, input_ids, labels=None, *, micro_batches=1, max_in_flight=None, accumulate_on_workers=True, loss_scale=1.0
+        self, input_ids, labels=None, *, micro_batches=1, max_in_flight=None, accumulate_on_workers=True, loss_scale=1.0,
+        grad_scale=1.0,
     ):
         """Forward and backward of one batch, split into microbatches that pipeline across workers.
 
@@ -542,7 +543,14 @@ class DistributedLoRA(nn.Module):
         fp32 dA/dB after every microbatch. The sums are the same up to fp32 addition order.
         ``loss_scale`` multiplies the backpropagated loss (e.g. 1/gradient_accumulation_steps);
         the returned loss is unscaled.
+
+        ``grad_scale`` (e.g. 1024) multiplies the loss before backward and divides this step's
+        adapter gradients afterwards, so fp16 activation gradients do not underflow: the gradients
+        then match full-precision training instead of fp16 training. Gradients already in .grad
+        are untouched; a non-finite result raises and leaves them as they were.
         """
+        if not grad_scale > 0:
+            raise ValueError("grad_scale must be positive")
         labels = input_ids if labels is None else labels
         if micro_batches < 1 or micro_batches > input_ids.shape[0]:
             raise ValueError("micro_batches must be between 1 and the batch size")
@@ -567,23 +575,39 @@ class DistributedLoRA(nn.Module):
                 with sequence.microbatch(route=route, seed=seeds[i], accumulate=token):
                     loss = self(input_ids=id_chunks[i], labels=label_chunks[i], use_cache=False).loss
                     weight = counts[i] / total
-                    (loss * (weight * loss_scale)).backward()
+                    (loss * (weight * loss_scale * grad_scale)).backward()
                     return float(loss.detach()) * weight
             finally:
                 sequence.release_route(route)
 
-        if len(id_chunks) == 1:
-            loss = run(0)
-        else:
-            workers = len(id_chunks)
-            if max_in_flight is not None:
-                workers = min(max_in_flight, workers)
-            elif sequence.replica_count() > sequence_spans:
-                workers = min(workers, 2 * sequence.replica_count())  # keep enough queued to pipeline, not all
-            with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="lora-microbatch") as pool:
-                loss = sum(pool.map(run, range(len(id_chunks))))
-        if token is not None:
-            sequence.collect_gradients(used, token)
+        adapters = [p for p in sequence.adapters.parameters() if p.requires_grad]
+        held = None
+        if grad_scale != 1.0:  # collect this step's (scaled) gradients apart from earlier ones
+            held = [p.grad for p in adapters]
+            for p in adapters:
+                p.grad = None
+        finite = False
+        try:
+            if len(id_chunks) == 1:
+                loss = run(0)
+            else:
+                workers = len(id_chunks)
+                if max_in_flight is not None:
+                    workers = min(max_in_flight, workers)
+                elif sequence.replica_count() > sequence_spans:
+                    workers = min(workers, 2 * sequence.replica_count())  # keep enough queued to pipeline, not all
+                with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="lora-microbatch") as pool:
+                    loss = sum(pool.map(run, range(len(id_chunks))))
+            if token is not None:
+                sequence.collect_gradients(used, token)
+            finite = held is None or all(torch.isfinite(p.grad).all() for p in adapters if p.grad is not None)
+            if not finite:
+                raise RuntimeError("Non-finite LoRA gradients: lower grad_scale and repeat the step")
+        finally:
+            if held is not None:
+                for p, earlier in zip(adapters, held):
+                    new = p.grad.div_(grad_scale) if finite and p.grad is not None else None
+                    p.grad = earlier if new is None else new if earlier is None else new.add_(earlier)
         return loss
 
     @torch.inference_mode()

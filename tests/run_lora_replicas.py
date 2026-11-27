@@ -148,6 +148,14 @@ def main():
                     torch.testing.assert_close(parameter.grad, target.grad, rtol=0.08, atol=5e-5)
                 opt.step()
                 ref_opt.step()
+            # loss scaling gives the same gradients and keeps what was already accumulated
+            opt.zero_grad(set_to_none=True)
+            model.train_step(ids, labels=ids, micro_batches=4)
+            once = {key: p.grad.clone() for key, p in state.items()}
+            model.train_step(ids, labels=ids, micro_batches=4, grad_scale=1024.0)
+            for key, parameter in state.items():
+                torch.testing.assert_close(parameter.grad, 2 * once[key], rtol=0.08, atol=1e-4)
+            opt.zero_grad(set_to_none=True)
             assert len(used) == args.replicas, f"expected microbatches on all replicas, used {used}"
             report[mode] = {"max_gradient_error": max(errors), "replicas_used": len(used)}
             sequence.acquire_route = original

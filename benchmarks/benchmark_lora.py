@@ -412,7 +412,8 @@ def run_training(model, params, train, args, *, timed, snapshots=None):
         begin = time.perf_counter()
         optimizer.zero_grad(set_to_none=True)
         if train_step is not None:
-            loss = float(train_step(ids, labels=ids, micro_batches=micro))
+            extra = {} if args.client_grad_scale == 1 else dict(grad_scale=args.client_grad_scale)
+            loss = float(train_step(ids, labels=ids, micro_batches=micro, **extra))
         else:
             loss = 0.0
             for chunk in ids.split(max(1, len(ids) // micro)):
@@ -686,7 +687,9 @@ def main():
     parser.add_argument("--keep-local", dest="keep_local", action="store_true")
     parser.add_argument("--fragments-per-span", dest="fragments_per_span", type=int, default=1)
     parser.add_argument("--inner-optimizer", dest="inner_optimizer", choices=("adamw", "sgd"), default="adamw")
-    parser.add_argument("--grad-scale", dest="grad_scale", type=float, default=1024.0)
+    parser.add_argument("--grad-scale", dest="grad_scale", type=float, default=1024.0, help="worker mode")
+    parser.add_argument("--client-grad-scale", dest="client_grad_scale", type=float, default=1.0,
+                        help="client mode with --use-train-step: train_step(grad_scale=...)")
     parser.add_argument("--lookahead", type=int, default=1)
     parser.add_argument("--max-in-flight", dest="max_in_flight", type=int, default=None)
     parser.add_argument("--request-timeout", dest="request_timeout", type=float, default=600)
