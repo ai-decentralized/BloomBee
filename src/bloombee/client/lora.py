@@ -22,7 +22,14 @@ from bloombee.client.remote_sequential import RemoteSequential
 from bloombee.server.lora import LoRAService
 from bloombee.utils import lora_codec, sim_link
 from bloombee.utils.hivemind_compat import MSGPackSerializer
-from bloombee.utils.lora import LORA_NAMESPACE, LORA_PROTOCOL_VERSION, LoRAConfig, LoRAProjection, projection_shapes
+from bloombee.utils.lora import (
+    LORA_NAMESPACE,
+    LORA_PROTOCOL_VERSION,
+    LoRAConfig,
+    LoRAProjection,
+    frozen_a,
+    projection_shapes,
+)
 from bloombee.utils.lossless_transport import deserialize_tensor_stream, serialize_torch_tensor
 
 
@@ -249,11 +256,18 @@ class LoRARemoteSequential(RemoteSequential):
             [
                 nn.ModuleDict(
                     {
-                        name: LoRAProjection(shapes[name][1], shapes[name][0], lora_config.r)
+                        name: LoRAProjection(
+                            shapes[name][1],
+                            shapes[name][0],
+                            lora_config.r,
+                            frozen=frozen_a(lora_config.a_seed, i, name, lora_config.r, shapes[name][1])
+                            if lora_config.freeze_a
+                            else None,
+                        )
                         for name in lora_config.target_modules
                     }
                 )
-                for _ in range(len(original))
+                for i in range(len(original))
             ]
         )
 
@@ -276,7 +290,7 @@ class LoRARemoteSequential(RemoteSequential):
             p
             for layer in self.adapters[span.start : span.end]
             for name in self.lora_config.target_modules
-            for p in (layer[name].lora_A, layer[name].lora_B)
+            for p in ((layer[name].lora_B,) if self.lora_config.freeze_a else (layer[name].lora_A, layer[name].lora_B))
         )
 
     def _seed_for(self, span):
@@ -582,8 +596,9 @@ class DistributedLoRA(nn.Module):
         """PEFT-compatible adapter_config.json + adapter_model.safetensors; no base weights."""
         path = Path(directory)
         path.mkdir(parents=True, exist_ok=True)
+        peft_keys = ("r", "lora_alpha", "lora_dropout", "target_modules")
         config = {
-            **self.lora_config.to_dict(),
+            **{k: v for k, v in self.lora_config.to_dict().items() if k in peft_keys},
             "peft_type": "LORA",
             "task_type": "CAUSAL_LM",
             "bias": "none",
@@ -592,13 +607,16 @@ class DistributedLoRA(nn.Module):
             "base_model_name_or_path": getattr(self.config, "_name_or_path", ""),
         }
         (path / "adapter_config.json").write_text(json.dumps(config, indent=2) + "\n")
+        if self.lora_config.freeze_a:  # PEFT ignores this file; A itself is saved like any adapter
+            extra = {"freeze_a": True, "a_seed": self.lora_config.a_seed}
+            (path / "bloombee_lora.json").write_text(json.dumps(extra, indent=2) + "\n")
         save_file(
             {k: v.detach().cpu().contiguous() for k, v in self._adapter_state().items()},
             str(path / "adapter_model.safetensors"),
         )
 
     def _optimizer_parameter_names(self, optimizer):
-        names = {id(p): name for name, p in self._adapter_state().items()}
+        names = {id(p): name for name, p in self._adapter_state().items() if p.requires_grad}
         groups = [[names.get(id(p)) for p in group["params"]] for group in optimizer.param_groups]
         flattened = [name for group in groups for name in group]
         if None in flattened or len(flattened) != len(names) or set(flattened) != set(names.values()):
@@ -679,9 +697,10 @@ class DistributedLoRA(nn.Module):
             or config.get("lora_bias", False)
         ):
             raise ValueError("Only standard bias-free alpha/r LoRA adapters are supported")
-        result = cls(
-            model, LoRAConfig(**{k: config[k] for k in ("r", "lora_alpha", "lora_dropout", "target_modules")}), **kwargs
-        )
+        fields = {k: config[k] for k in ("r", "lora_alpha", "lora_dropout", "target_modules")}
+        if (path / "bloombee_lora.json").exists():
+            fields.update(json.loads((path / "bloombee_lora.json").read_text()))
+        result = cls(model, LoRAConfig(**fields), **kwargs)
         expected, state = result._adapter_state(), load_file(str(path / "adapter_model.safetensors"))
         if set(expected) != set(state) or any(expected[k].shape != state[k].shape for k in expected):
             raise ValueError("LoRA checkpoint keys/shapes do not match this model")

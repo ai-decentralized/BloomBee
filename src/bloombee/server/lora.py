@@ -49,7 +49,15 @@ from hivemind.utils.streaming import split_for_streaming
 
 from bloombee.utils import lora_codec
 from bloombee.utils.hivemind_compat import MSGPackSerializer, P2PContext, PeerID, ServicerBase, get_logger
-from bloombee.utils.lora import LORA_NAMESPACE, LORA_PROTOCOL_VERSION, LoRAConfig, lora_context, projection_shapes
+from bloombee.data_structures import parse_uid
+from bloombee.utils.lora import (
+    LORA_NAMESPACE,
+    LORA_PROTOCOL_VERSION,
+    LoRAConfig,
+    frozen_a,
+    lora_context,
+    projection_shapes,
+)
 from bloombee.utils.lossless_transport import deserialize_tensor_stream, serialize_torch_tensor
 
 logger = get_logger(__name__)
@@ -86,6 +94,7 @@ _ADAPTERS = OrderedDict()  # (owner, span uid, version) -> (tensors on device, n
 _ACTIVATIONS = OrderedDict()  # (owner, cache id) -> _Entry
 _GRADIENTS = OrderedDict()  # (owner, span uid, step token) -> (summed adapter grads, expires)
 _GRAPH_BYTES_PER_TOKEN = {}  # id(backend) -> measured autograd bytes per token
+_FROZEN_A = OrderedDict()  # (a_seed, layer, projection, r, in, device) -> frozen A, bounded LRU
 _usage = {"adapter_bytes": 0, "activation_bytes": 0}
 
 
@@ -211,19 +220,50 @@ def _store_adapter(key, tensors):
 
 def _validate_parameters(backend, config, parameters):
     shapes = projection_shapes(backend.config)
+    k = config.trainable_per_target
     for j, target in enumerate(config.target_modules):
         out_features, in_features = shapes[target]
-        a, b = parameters[2 * j : 2 * j + 2]
-        if a.shape != (config.r, in_features) or b.shape != (out_features, config.r):
+        expected = ((out_features, config.r),) if config.freeze_a else ((config.r, in_features), (out_features, config.r))
+        tensors = parameters[k * j : k * (j + 1)]
+        if tuple(tuple(t.shape) for t in tensors) != expected:
             raise ValueError(f"Invalid LoRA A/B shapes for {target}")
-        if a.dtype != torch.float32 or b.dtype != torch.float32:
+        if any(t.dtype != torch.float32 for t in tensors):
             raise ValueError("LoRA optimizer/master parameters must be float32")
     if not all(torch.isfinite(p).all() for p in parameters):
         raise ValueError("LoRA parameters must be finite")
 
 
-def _resolve_adapters(meta, backends, config, uploaded, device):
+def _layer_index(backend):
+    return parse_uid(backend.name)[1]
+
+
+def _frozen_a(config, backend, target, device):
+    in_features = projection_shapes(backend.config)[target][1]
+    key = (config.a_seed, _layer_index(backend), target, config.r, in_features, str(device))
+    a = _FROZEN_A.get(key)
+    if a is None:
+        a = _FROZEN_A[key] = frozen_a(config.a_seed, key[1], target, config.r, in_features, device)
+        while len(_FROZEN_A) > 4096:  # seeds are client-chosen: never grow without bound
+            _FROZEN_A.popitem(last=False)
+    _FROZEN_A.move_to_end(key)
+    return a
+
+
+def expand_adapters(config, backend, tensors, device):
+    """Sent/trained tensors of one layer -> the (A, B, A, B, ...) tuple that lora_context expects."""
+    if not config.freeze_a:
+        return tuple(tensors)
+    return tuple(t for j, target in enumerate(config.target_modules) for t in (_frozen_a(config, backend, target, device), tensors[j]))
+
+
+def trainable_slots(config):
+    """Positions in a layer's (A, B, ...) tuple that are trained (all, or only the B's)."""
     width = 2 * len(config.target_modules)
+    return tuple(range(1, width, 2)) if config.freeze_a else tuple(range(width))
+
+
+def _resolve_adapters(meta, backends, config, uploaded, device):
+    width = config.trainable_per_target * len(config.target_modules)
     key = (meta["owner"], meta["uid"], meta["adapter_version"])
     if uploaded:
         if len(uploaded) != width * len(backends):
@@ -239,7 +279,7 @@ def _resolve_adapters(meta, backends, config, uploaded, device):
             raise LoRACacheMiss("adapter")
         _ADAPTERS.move_to_end(key)
         tensors = cached[0]
-    return [tensors[j * width : (j + 1) * width] for j in range(len(backends))]
+    return [expand_adapters(config, b, tensors[j * width : (j + 1) * width], device) for j, b in enumerate(backends)]
 
 
 def _compute_dtype(backend, weights):
@@ -306,7 +346,8 @@ def _run_forward(backends, x, meta, layer_params, *, cache):
                 raise LoRACacheMiss("budget")  # even inputs alone do not fit: client goes stateless
         if keep:
             leaf_x = hidden.detach().requires_grad_(True)
-            leaf_p = tuple(p.detach().requires_grad_(True) for p in layer_params[j])
+            slots = trainable_slots(config)
+            leaf_p = tuple(p.detach().requires_grad_(i in slots) for i, p in enumerate(layer_params[j]))
             before = _allocated(device)
             with torch.enable_grad(), lora_context(config, leaf_p, training=meta["training"], seed=seed):
                 y = layer(leaf_x)
@@ -329,17 +370,18 @@ def _run_backward(backends, entry, grad):
     for j in reversed(range(len(entry.layers))):
         state = entry.layers[j]
         backend = backends[j]
+        slots = trainable_slots(entry.config)
         if state.y is not None:
             y, x, params = state.y, state.x, state.params
         else:
             layer, _, dtype = _layer_fn(backend, device)
             x = state.x.to(dtype).detach().requires_grad_(True)
-            params = tuple(p.detach().requires_grad_(True) for p in state.params)
+            params = tuple(p.detach().requires_grad_(i in slots) for i, p in enumerate(state.params))
             with torch.enable_grad(), _saved_tensor_ctx(backend, True), lora_context(
                 entry.config, params, training=entry.training, seed=state.seed
             ):
                 y = layer(x)
-        result = torch.autograd.grad(y, (x, *params), grad.to(y.dtype), allow_unused=False)
+        result = torch.autograd.grad(y, (x, *(params[i] for i in slots)), grad.to(y.dtype), allow_unused=False)
         grad = result[0]
         grads_per_layer[j] = tuple(g.detach() for g in result[1:])
         entry.layers[j] = None  # free this layer's graph and input as soon as possible
@@ -386,7 +428,8 @@ def _simulate(backends, first, meta, tensors):
         shapes, seconds = entry.shapes, fixed_s + work * backward_s
     else:
         layer_params = _resolve_adapters(meta, backends, config, tensors[1:] if op == "stateless" else tensors, first.device)
-        shapes = [tuple(p.shape) for layer in layer_params for p in layer]
+        slots = trainable_slots(config)
+        shapes = [tuple(layer[i].shape) for layer in layer_params for i in slots]
         seconds = fixed_s + work * (forward_s if op == "forward" else forward_s + backward_s)
         if op == "forward" and meta.get("cache_id") is not None:
             entry = _Entry(meta["uid"], config, meta["training"], first.dtype, time.monotonic() + _ttl())
@@ -636,7 +679,7 @@ class LoRAService(ServicerBase):
             seed = metadata.get("seed")
             if not isinstance(seed, int) or not 0 <= seed < 2**62:
                 raise ValueError("Invalid LoRA recompute seed")
-            width = 2 * len(config.target_modules)
+            width = config.trainable_per_target * len(config.target_modules)
             meta = dict(
                 uid=uid,
                 owner=str(context.remote_id),

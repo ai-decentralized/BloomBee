@@ -36,6 +36,8 @@ def main():
     parser.add_argument("--r", type=int, default=8)
     parser.add_argument("--lora_alpha", type=float, default=16)
     parser.add_argument("--lora_dropout", type=float, default=0.0)
+    parser.add_argument("--freeze_a", action="store_true", help="train only B; A is generated from --a_seed")
+    parser.add_argument("--a_seed", type=int, default=0)
     parser.add_argument("--target_modules", nargs="+", default=["q_proj", "v_proj"])
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(
@@ -121,7 +123,10 @@ def main():
     else:
         model = DistributedLoRA(
             base,
-            LoRAConfig(args.r, args.lora_alpha, args.lora_dropout, tuple(args.target_modules)),
+            LoRAConfig(
+                args.r, args.lora_alpha, args.lora_dropout, tuple(args.target_modules),
+                freeze_a=args.freeze_a, a_seed=args.a_seed,
+            ),
             boundary_compression=args.boundary_compression,
             adapter_wire=args.adapter_wire,
             replica_sync=args.replica_sync,

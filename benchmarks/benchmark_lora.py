@@ -339,7 +339,7 @@ def evaluate(model, data, batch):
     return total / max(count, 1)
 
 
-def run_reference(model_path, adapter_dir, train, held_out, args):
+def run_reference(model_path, adapter_dir, train, held_out, args, *, freeze_a=False):
     from peft import PeftModel
     from transformers import AutoModelForCausalLM
 
@@ -349,6 +349,8 @@ def run_reference(model_path, adapter_dir, train, held_out, args):
     for name, parameter in model.named_parameters():
         if ".lora_" in name:
             parameter.data = parameter.data.float()
+        if freeze_a and ".lora_A" in name:
+            parameter.requires_grad_(False)
     model.train()
     params = [p for p in model.parameters() if p.requires_grad]
     losses, _, _ = run_training(model, params, train, args, timed=False)
@@ -381,6 +383,8 @@ def main():
     parser.add_argument("--targets", default="q_proj,k_proj,v_proj,o_proj,gate_proj,up_proj,down_proj")
     parser.add_argument("--lr", type=float, default=2e-4)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--freeze-a", dest="freeze_a", action="store_true",
+                        help="frozen-A LoRA: A from a seed, only B trains/travels; the reference freezes A too")
     parser.add_argument("--boundary-compression", dest="boundary_compression", default="none",
                         help="opt-in lossy activation codec: none, int8, hadamard-int8")
     parser.add_argument("--adapter-wire", dest="adapter_wire", default="float32", choices=("float32", "bfloat16"))
@@ -434,7 +438,8 @@ def main():
         ).cuda()
         torch.manual_seed(args.seed)
         config = LoRAConfig(r=args.r, lora_alpha=args.alpha, lora_dropout=args.dropout,
-                            target_modules=tuple(args.targets.split(",")))  # fmt: skip
+                            target_modules=tuple(args.targets.split(",")),
+                            freeze_a=args.freeze_a, a_seed=args.seed)  # fmt: skip
         extra = {}
         if args.boundary_compression != "none":
             extra["boundary_compression"] = args.boundary_compression
@@ -529,7 +534,7 @@ def main():
     if args.reference:
         del client, lora
         torch.cuda.empty_cache()
-        ref_losses, ref_eval = run_reference(model_path, adapter_dir, train, held_out, args)
+        ref_losses, ref_eval = run_reference(model_path, adapter_dir, train, held_out, args, freeze_a=args.freeze_a)
         diffs = [abs(a - b) for a, b in zip(losses, ref_losses)]
         report["reference"] = dict(
             losses=[round(x, 5) for x in ref_losses],
@@ -540,6 +545,14 @@ def main():
             eval_loss_rel_diff=round(abs(eval_loss - ref_eval) / abs(ref_eval), 5),
         )
         report["accuracy_gate_passed"] = report["reference"]["eval_loss_rel_diff"] <= 0.005
+        if args.freeze_a:  # what freezing A costs: the same start, A trainable, on one GPU
+            torch.cuda.empty_cache()
+            full_losses, full_eval = run_reference(model_path, adapter_dir, train, held_out, args)
+            report["reference_full_lora"] = dict(
+                losses=[round(x, 5) for x in full_losses],
+                eval_loss=round(full_eval, 5),
+                frozen_vs_full_eval_rel_diff=round((ref_eval - full_eval) / abs(full_eval), 5),
+            )
     report["status"] = "done"
     (args.output / "result.json").write_text(json.dumps(report, indent=2) + "\n")
     summary = {k: report[k] for k in ("label", "tokens_per_s", "step_time_s_median", "bytes_per_step", "eval_loss")}
