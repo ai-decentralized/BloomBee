@@ -11,6 +11,7 @@ import glob
 import hashlib
 import json
 import os
+import uuid
 from typing import Optional
 
 import numpy as np
@@ -46,6 +47,15 @@ def flexgen_np_cache_dir(path: str, source: str, model_name: str, revision: Opti
     return os.path.abspath(os.path.expanduser(os.path.join(path, flexgen_np_cache_dirname(source, model_name, revision))))
 
 
+def _atomic_write(path: str, write, mode: str = "wb") -> None:
+    """Write to a private file, then rename: workers converting the same cache at the same time
+    never read each other's half-written files."""
+    temporary = f"{path}.{uuid.uuid4().hex}.tmp"
+    with open(temporary, mode) as handle:
+        write(handle)
+    os.replace(temporary, path)
+
+
 def _write_flexgen_np_manifest(out_dir: str, *, source: str, revision: Optional[str], files: list) -> None:
     manifest = {
         "source": source,
@@ -53,10 +63,12 @@ def _write_flexgen_np_manifest(out_dir: str, *, source: str, revision: Optional[
         "format_version": FLEXGEN_NP_FORMAT_VERSION,
         "files": sorted(files),
     }
-    with open(os.path.join(out_dir, FLEXGEN_NP_MANIFEST_NAME), "w") as handle:
-        json.dump(manifest, handle, indent=2, sort_keys=True)
-    with open(os.path.join(out_dir, FLEXGEN_NP_COMPLETE_NAME), "w") as handle:
-        handle.write("ok\n")
+    _atomic_write(
+        os.path.join(out_dir, FLEXGEN_NP_MANIFEST_NAME),
+        lambda handle: json.dump(manifest, handle, indent=2, sort_keys=True),
+        "w",
+    )
+    _atomic_write(os.path.join(out_dir, FLEXGEN_NP_COMPLETE_NAME), lambda handle: handle.write("ok\n"), "w")
 
 
 def _flexgen_np_cache_ready(out_dir: str, *, source: str, revision: Optional[str]) -> bool:
@@ -182,8 +194,7 @@ def convert_local_llama_weights(src_model_dir, model_name, path, revision: Optio
         param_path = os.path.join(out_dir, stripped)
         os.makedirs(os.path.dirname(param_path), exist_ok=True)
         arr = param.detach().to(torch.float16).cpu().numpy()
-        with open(param_path, "wb") as f:
-            np.save(f, arr)
+        _atomic_write(param_path, lambda handle: np.save(handle, arr))
         written.append(stripped)
 
     if "embed_tokens.weight" not in written and not os.path.isfile(os.path.join(out_dir, "embed_tokens.weight")):

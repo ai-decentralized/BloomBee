@@ -449,3 +449,33 @@ def test_realign_releases_steps_queued_before_it(swarm):
         await chain.step(1, data[1])
 
     asyncio.run(main())
+
+
+def test_concurrent_weight_conversion_never_exposes_partial_files(tmp_path):
+    """Several workers on one machine convert the same checkpoint at once."""
+    import threading
+
+    import numpy as np
+
+    from bloombee.flexgen_utils.llama_config import _atomic_write
+
+    target = tmp_path / "layers.0.weight"
+    array = np.arange(200_000, dtype=np.float32)
+    _atomic_write(str(target), lambda handle: np.save(handle, array))
+    failures = []
+
+    def write_and_read():
+        for _ in range(20):
+            _atomic_write(str(target), lambda handle: np.save(handle, array))
+            try:
+                with open(target, "rb") as handle:
+                    assert np.load(handle).shape == array.shape
+            except Exception as error:  # a truncated file fails to load
+                failures.append(error)
+
+    threads = [threading.Thread(target=write_and_read) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert not failures and not list(tmp_path.glob("*.tmp")), failures
