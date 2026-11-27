@@ -69,6 +69,10 @@ def main():
         choices=("peer", "client"),
         help="Replicated spans: peer (replicas pull adapters from one seed, a leader sums gradients) or client",
     )
+    parser.add_argument(
+        "--grad_scale", type=float, default=1024.0,
+        help="Loss scale against fp16 gradient underflow (client path: used by train_step, 1 disables)",
+    )  # fmt: skip
     parser.add_argument("--worker_chains", type=int, default=0, help="train on the workers with this many chains")
     parser.add_argument("--sync_period", type=int, default=8, help="worker chains: steps between merges (H)")
     parser.add_argument("--sync_mode", default="decoupled", choices=("blocking", "decoupled"))
@@ -160,11 +164,12 @@ def main():
             mean_loss = 0.0
             for _ in range(args.gradient_accumulation_steps):
                 ids = chunks[torch.randint(count, (args.batch_size,), device="cpu")].to(args.device)
-                if args.micro_batches > 1:
+                if args.micro_batches > 1 or args.grad_scale != 1:
                     loss = model.train_step(
                         ids,
                         labels=ids,
                         micro_batches=min(args.micro_batches, len(ids)),
+                        grad_scale=args.grad_scale,
                         loss_scale=1.0 / args.gradient_accumulation_steps,
                     )
                     mean_loss += loss / args.gradient_accumulation_steps
@@ -222,7 +227,7 @@ def train_on_workers(model, chunks, args):
     trainer = WorkerLoRATrainer(
         model, chains=args.worker_chains, micro_batches=min(args.micro_batches, args.batch_size), lr=args.lr,
         sync_period=args.sync_period, sync_mode=args.sync_mode, quorum=args.quorum,
-        codec=args.boundary_compression, seed=args.seed,
+        codec=args.boundary_compression, seed=args.seed, grad_scale=args.grad_scale,
     )  # fmt: skip
     start = time.perf_counter()
     try:
