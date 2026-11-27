@@ -1150,10 +1150,7 @@ class TorchDisk:
         self.compressed_device = TorchCompressedDevice(self)
         dprint('TorchDisk, self.compressed_device ', self.compressed_device)
 
-        if os.path.exists(self.path):
-            assert os.path.isdir(self.path)
-        else:
-            os.makedirs(self.path)
+        os.makedirs(self.path, exist_ok=True)  # several workers may start at once
 
         self.links = {}
 
@@ -1394,7 +1391,10 @@ def copy_worker_func(queue, cuda_id):
     """The copy worker thread."""
     torch.cuda.set_device(cuda_id)
 
-    cpu_buf = torch.empty((1 * GB,), dtype=torch.float16, pin_memory=True)
+    # 2 GB of pinned memory, allocated only if a CUDA copy is ever dispatched here. Allocating it
+    # at startup in every worker cost host memory and could race with process shutdown (CUDA
+    # "invalid argument" errors and stuck exits on a shared server).
+    cpu_buf = None
     copy_stream = torch.cuda.Stream()
 
     with torch.cuda.stream(copy_stream), torch.inference_mode():
@@ -1411,6 +1411,8 @@ def copy_worker_func(queue, cuda_id):
             if (src.device.device_type == DeviceType.CUDA or
                 dst.device.device_type == DeviceType.CUDA):
                 # Use a pinned cpu buffer as a relay
+                if cpu_buf is None:
+                    cpu_buf = torch.empty((1 * GB,), dtype=torch.float16, pin_memory=True)
                 size = np.prod(src_data.shape)
                 tmp_cpu_buf = cpu_buf[:size].view(src_data.shape)
                 tmp_cpu_buf.copy_(src_data)
