@@ -25,7 +25,10 @@ class PTuneMixin:
         if config.tuning_mode and "ptune" in config.tuning_mode:
             assert config.pre_seq_len > 0, "The number of prefix tokens must be > 0"
             self.pre_seq_len = config.pre_seq_len
-            self.prefix_tokens = torch.arange(self.pre_seq_len).long()
+            # HF may construct the model under torch.device("meta"). This
+            # plain attribute is not materialized by checkpoint loading or
+            # Module.to(), so explicitly allocate its real index data on CPU.
+            self.prefix_tokens = torch.arange(self.pre_seq_len, dtype=torch.long, device="cpu")
 
             with force_non_empty_weights():
                 # Prompt embeddings and their optimizer stats are kept in float32 to increase ptune quality
@@ -41,8 +44,10 @@ class PTuneMixin:
             raise NotImplementedError(f"{self.tuning_mode} mode is not supported for now")
 
     def get_prompt(self, batch_size):
-        prefix_tokens = self.prefix_tokens.unsqueeze(0).expand(batch_size, -1)
-        prefix_tokens = prefix_tokens.to(self.word_embeddings.weight.device)
+        # Build the indices here instead of reusing self.prefix_tokens: on transformers>=5 models are constructed
+        # on the "meta" device, so a tensor created in init_prompts() is an empty placeholder that cannot be moved.
+        device = self.word_embeddings.weight.device
+        prefix_tokens = torch.arange(self.pre_seq_len, device=device).long().unsqueeze(0).expand(batch_size, -1)
         prompts = self.prompt_embeddings(prefix_tokens)
 
         if self.config.tuning_mode == "deep_ptune":
