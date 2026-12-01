@@ -1,0 +1,92 @@
+{
+ "_about": "One datacenter: 10 Gbit/s, 0.25 ms.",
+ "nodes": {
+  "client": {
+   "site": "dc",
+   "up_mbit": 10000,
+   "down_mbit": 10000
+  },
+  "w00": {
+   "site": "dc",
+   "up_mbit": 10000,
+   "down_mbit": 10000
+  },
+  "w01": {
+   "site": "dc",
+   "up_mbit": 10000,
+   "down_mbit": 10000
+  },
+  "w02": {
+   "site": "dc",
+   "up_mbit": 10000,
+   "down_mbit": 10000
+  },
+  "w03": {
+   "site": "dc",
+   "up_mbit": 10000,
+   "down_mbit": 10000
+  },
+  "w04": {
+   "site": "dc",
+   "up_mbit": 10000,
+   "down_mbit": 10000
+  },
+  "w05": {
+   "site": "dc",
+   "up_mbit": 10000,
+   "down_mbit": 10000
+  },
+  "w06": {
+   "site": "dc",
+   "up_mbit": 10000,
+   "down_mbit": 10000
+  },
+  "w07": {
+   "site": "dc",
+   "up_mbit": 10000,
+   "down_mbit": 10000
+  },
+  "w08": {
+   "site": "dc",
+   "up_mbit": 10000,
+   "down_mbit": 10000
+  },
+  "w09": {
+   "site": "dc",
+   "up_mbit": 10000,
+   "down_mbit": 10000
+  },
+  "w10": {
+   "site": "dc",
+   "up_mbit": 10000,
+   "down_mbit": 10000
+  },
+  "w11": {
+   "site": "dc",
+   "up_mbit": 10000,
+   "down_mbit": 10000
+  },
+  "w12": {
+   "site": "dc",
+   "up_mbit": 10000,
+   "down_mbit": 10000
+  },
+  "w13": {
+   "site": "dc",
+   "up_mbit": 10000,
+   "down_mbit": 10000
+  },
+  "w14": {
+   "site": "dc",
+   "up_mbit": 10000,
+   "down_mbit": 10000
+  },
+  "w15": {
+   "site": "dc",
+   "up_mbit": 10000,
+   "down_mbit": 10000
+  }
+ },
+ "same_site_latency_ms": 0.25,
+ "peers": {}
+}

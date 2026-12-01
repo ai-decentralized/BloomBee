@@ -1,5 +1,10 @@
 """Standard LoRA on BloomBee workers; client AdamW and explicit accumulation.
 
+With --worker_chains N the adapters and AdamW live on the workers instead: N chains of workers
+train on their own batches (activations go worker to worker, the last worker computes the loss)
+and merge every --sync_period steps, Decoupled-DiLoCo style. --freeze_a is recommended then:
+merging chains is exact in B x A only with a shared A.
+
 Input: local JSONL records {"text": "..."}. Concatenate with EOS, chunk into
 unpadded fixed-length causal sequences. All workers need BLOOMBEE_ENABLE_LORA=1.
 """
@@ -36,9 +41,45 @@ def main():
     parser.add_argument("--r", type=int, default=8)
     parser.add_argument("--lora_alpha", type=float, default=16)
     parser.add_argument("--lora_dropout", type=float, default=0.0)
+    parser.add_argument("--freeze_a", action="store_true", help="train only B; A is generated from --a_seed")
+    parser.add_argument("--a_seed", type=int, default=0)
     parser.add_argument("--target_modules", nargs="+", default=["q_proj", "v_proj"])
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument(
+        "--micro_batches",
+        type=int,
+        default=1,
+        help="Split each batch into this many microbatches that pipeline across workers (same gradients)",
+    )
+    parser.add_argument(
+        "--adapter_wire",
+        default="float32",
+        choices=("float32", "bfloat16"),
+        help="Opt-in: send adapters/gradients as bf16 (half the adapter traffic); masters stay fp32",
+    )
+    parser.add_argument(
+        "--boundary_compression",
+        default="none",
+        choices=("none", "int8", "hadamard-int8"),
+        help="Opt-in lossy compression of activations/gradients on the network; default is exact",
+    )
+    parser.add_argument(
+        "--replica_sync",
+        default="peer",
+        choices=("peer", "client"),
+        help="Replicated spans: peer (replicas pull adapters from one seed, a leader sums gradients) or client",
+    )
+    parser.add_argument(
+        "--grad_scale", type=float, default=1024.0,
+        help="Loss scale against fp16 gradient underflow (client path: used by train_step, 1 disables)",
+    )  # fmt: skip
+    parser.add_argument("--worker_chains", type=int, default=0, help="train on the workers with this many chains")
+    parser.add_argument("--sync_period", type=int, default=8, help="worker chains: steps between merges (H)")
+    parser.add_argument("--sync_mode", default="decoupled", choices=("blocking", "decoupled"))
+    parser.add_argument("--quorum", type=int, default=1, help="worker chains: chains needed before a merge")
     args = parser.parse_args()
+    if args.worker_chains and (args.resume_checkpoint or args.gradient_accumulation_steps != 1):
+        raise ValueError("Worker-side training resumes from --resume_adapter only and uses --micro_batches")
     if min(args.steps, args.batch_size, args.gradient_accumulation_steps) < 1 or args.seq_len < 2:
         raise ValueError("steps, batch and accumulation must be positive; seq_len must be >=2")
     if args.checkpoint_every < 0:
@@ -88,12 +129,30 @@ def main():
         kwargs["dht_prefix"] = args.dht_prefix
     base = AutoDistributedModelForCausalLM.from_pretrained(args.model, **kwargs).to(args.device)
     if args.resume_adapter or args.resume_checkpoint:
-        model = DistributedLoRA.from_pretrained(base, args.resume_adapter or args.resume_checkpoint)
+        model = DistributedLoRA.from_pretrained(
+            base, args.resume_adapter or args.resume_checkpoint,
+            boundary_compression=args.boundary_compression,
+            adapter_wire=args.adapter_wire,
+            replica_sync=args.replica_sync,
+        )
     else:
         model = DistributedLoRA(
-            base, LoRAConfig(args.r, args.lora_alpha, args.lora_dropout, tuple(args.target_modules))
+            base,
+            LoRAConfig(
+                args.r, args.lora_alpha, args.lora_dropout, tuple(args.target_modules),
+                freeze_a=args.freeze_a, a_seed=args.a_seed,
+            ),
+            boundary_compression=args.boundary_compression,
+            adapter_wire=args.adapter_wire,
+            replica_sync=args.replica_sync,
         )
     model.to(args.device).train()
+    if args.worker_chains:
+        try:
+            train_on_workers(model, chunks, args)
+        finally:
+            model.remote_layers.sequence_manager.shutdown()
+        return
     parameters = [p for p in model.parameters() if p.requires_grad]
     optimizer = torch.optim.AdamW(parameters, lr=args.lr)
     start = time.perf_counter()
@@ -105,6 +164,16 @@ def main():
             mean_loss = 0.0
             for _ in range(args.gradient_accumulation_steps):
                 ids = chunks[torch.randint(count, (args.batch_size,), device="cpu")].to(args.device)
+                if args.micro_batches > 1 or args.grad_scale != 1:
+                    loss = model.train_step(
+                        ids,
+                        labels=ids,
+                        micro_batches=min(args.micro_batches, len(ids)),
+                        grad_scale=args.grad_scale,
+                        loss_scale=1.0 / args.gradient_accumulation_steps,
+                    )
+                    mean_loss += loss / args.gradient_accumulation_steps
+                    continue
                 output = model(input_ids=ids, labels=ids, use_cache=False)
                 (output.loss / args.gradient_accumulation_steps).backward()
                 mean_loss += float(output.loss.detach()) / args.gradient_accumulation_steps
@@ -146,6 +215,40 @@ def main():
         )
     finally:
         model.remote_layers.sequence_manager.shutdown()
+
+
+def train_on_workers(model, chunks, args):
+    from bloombee.client.lora_worker_train import WorkerLoRATrainer
+
+    def batch(chain, step):  # deterministic, so a step redone after a failure sees the same data
+        generator = torch.Generator().manual_seed(args.seed * 1000003 + step * args.worker_chains + chain)
+        return chunks[torch.randint(len(chunks), (args.batch_size,), generator=generator)]
+
+    trainer = WorkerLoRATrainer(
+        model, chains=args.worker_chains, micro_batches=min(args.micro_batches, args.batch_size), lr=args.lr,
+        sync_period=args.sync_period, sync_mode=args.sync_mode, quorum=args.quorum,
+        codec=args.boundary_compression, seed=args.seed, grad_scale=args.grad_scale,
+    )  # fmt: skip
+    start = time.perf_counter()
+    try:
+        history = trainer.fit(batch, args.steps)
+        trainer.pull_global()
+    finally:
+        trainer.close()
+    for record in history["steps"]:
+        print(f"chain={record['chain']} step={record['step'] + 1} loss={record['loss']:.6f}", flush=True)
+    model.save_pretrained(args.output)
+    (args.output / "training.json").write_text(
+        json.dumps(
+            dict(
+                model=args.model, steps=args.steps, chains=args.worker_chains, sync_period=args.sync_period,
+                losses=history["steps"], syncs=len(history["syncs"]), recoveries=history["recoveries"],
+                elapsed_s=time.perf_counter() - start, seed=args.seed,
+            ),
+            indent=2,
+        )  # fmt: skip
+        + "\n"
+    )
 
 
 if __name__ == "__main__":
