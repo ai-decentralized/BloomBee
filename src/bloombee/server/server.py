@@ -16,6 +16,9 @@ from typing import Dict, List, Optional, Sequence, Union
 if "PYTORCH_CUDA_ALLOC_CONF" not in os.environ:
     # Limit CUDA memory allocator's shared memory usage
     os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:False"
+if "PYTORCH_HIP_ALLOC_CONF" not in os.environ:
+    # Same setting for ROCm builds of PyTorch (ignored by CUDA builds)
+    os.environ["PYTORCH_HIP_ALLOC_CONF"] = "expandable_segments:False"
 if "TORCH_SHOW_CPP_STACKTRACES" not in os.environ:
     os.environ["TORCH_SHOW_CPP_STACKTRACES"] = "0"
 
@@ -49,7 +52,7 @@ from bloombee.server.throughput import get_dtype_name, get_server_throughput
 from bloombee.server.speculative_pruner.pruner_manager import SpeculativePrunerManager
 from bloombee.server.speculative_pruner.utils import PruningConfig, PruningMethod
 from bloombee.utils.auto_config import AutoDistributedConfig
-from bloombee.utils.cuda_compat import get_cuda_unavailable_diagnostic
+from bloombee.utils.cuda_compat import get_cuda_unavailable_diagnostic, get_gpu_backend
 from bloombee.utils.convert_block import QuantType, check_device_balance, convert_block
 from bloombee.utils.dht import declare_active_modules, get_remote_module_infos
 from bloombee.utils.misc import get_size_in_bytes
@@ -72,7 +75,6 @@ from bloombee.utils.microbatch_config import (
     log_config as mbpipe_log_config,
     MBPIPE_LOG_PREFIX,
 )
-from pynvml import *
 
 # Create dedicated offloading debug logger
 import logging
@@ -228,7 +230,10 @@ class Server:
         if device.type == "cuda" and device.index is None:
             device = torch.device(device.type, index=0)
         self.device = device
-
+        if device.type == "cuda":
+            logger.info(
+                f"GPU backend: {get_gpu_backend()}, device: {torch.cuda.get_device_name(device)}"
+            )
         torch_dtype = resolve_block_dtype(self.block_config, DTYPE_MAP[torch_dtype])
         if device.type == "cpu" and torch_dtype == torch.float16:
             raise ValueError(

@@ -1,9 +1,13 @@
 import torch
 from torch.utils._pytree import tree_flatten as _tree_flatten, tree_unflatten as _tree_unflatten
 
+from bloombee.utils.cuda_compat import cuda_graphs_enabled
+
 
 def make_inference_graphed_callable(callable: callable, sample_args, num_warmup_iters=3):
     """Similar to torch.cuda.make_graphed_callables, but takes only one function and does not build a graph for the backward pass"""
+    if not cuda_graphs_enabled():
+        return callable
     assert not isinstance(callable, torch.nn.Module)
     if torch.is_autocast_enabled() and torch.is_autocast_cache_enabled():
         raise RuntimeError(
