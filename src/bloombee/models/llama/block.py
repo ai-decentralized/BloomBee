@@ -62,8 +62,6 @@ def get_global_tokenizer(model_name='llama-7b'):
 
 fix_recursive_import()
 
-from pynvml import *
-
 
 
 class OptimizedLlamaAttention(FLEX_LlamaAttention):

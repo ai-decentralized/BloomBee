@@ -1,9 +1,9 @@
 import os
 import torch
-# from pynvml.smi import nvidia_smi
-from pynvml import *
 from typing import Optional
 import logging
+
+from bloombee.utils.cuda_compat import get_device_memory_used_bytes
 
 # [MBPIPE_DEBUG] Create a dedicated logger for micro-batch memory debugging
 _mbpipe_mem_logger = logging.getLogger('bloombee.mbpipe_memory')
@@ -35,10 +35,7 @@ def get_gpu_memory_detailed() -> dict:
         result['max_allocated_mb'] = torch.cuda.max_memory_allocated() / (1024 * 1024)
         
         try:
-            nvmlInit()
-            handle = nvmlDeviceGetHandleByIndex(0)
-            info = nvmlDeviceGetMemoryInfo(handle)
-            result['nvidia_smi_mb'] = info.used / (1024 * 1024)
+            result['nvidia_smi_mb'] = get_device_memory_used_bytes() / (1024 * 1024)
         except Exception:
             pass
     
@@ -195,11 +192,8 @@ def get_memory_stats() -> dict:
 	"""Get detailed memory statistics from both PyTorch and nvidia-smi."""
 	stats = {}
 	
-	# Get nvidia-smi memory usage
-	nvmlInit()
-	handle = nvmlDeviceGetHandleByIndex(0)
-	info = nvmlDeviceGetMemoryInfo(handle)
-	stats['nvidia_smi_used'] = info.used / 1024 / 1024 / 1024  # GB
+	# Device-wide used memory (works on CUDA and ROCm)
+	stats['nvidia_smi_used'] = get_device_memory_used_bytes() / 1024 / 1024 / 1024  # GB
 	
 	# Get PyTorch memory stats
 	stats['torch_allocated'] = torch.cuda.memory_allocated() / (1024 * 1024 * 1024)  # GB

@@ -23,6 +23,8 @@ from transformers.models.falcon.modeling_falcon import (
     rotate_half,
 )
 
+from bloombee.utils.cuda_compat import cuda_graphs_enabled
+
 KVCache = Tuple[torch.Tensor, torch.Tensor]
 INFERENCE_MAX_LENGTH = 8192
 
@@ -87,6 +89,8 @@ class OptimizedFalconRotaryEmbedding(nn.Module):
 
     def _optimized_apply_rotary(self, query, key, cos, sin):
         inputs = (query, key, cos, sin)
+        if not cuda_graphs_enabled():
+            return apply_rotary(*inputs)
         if self.cuda_graph is None or not _graph_inputs_match(self.input_surface, inputs):
             self.cuda_graph = torch.cuda.CUDAGraph()
             # Own graph inputs: cos/sin are views into the shared position table.
@@ -197,6 +201,8 @@ class OptimizedFalconAttention(FalconAttention):
             self.static_outputs = None
 
     def _optimized_split_heads(self, fused_qkv):
+        if not cuda_graphs_enabled():
+            return self._split_heads(fused_qkv)
         if self.split_graph is None or not _graph_inputs_match((self.input_surface,), (fused_qkv,)):
             self.split_graph = torch.cuda.CUDAGraph()
             self.input_surface = fused_qkv.clone()
@@ -359,6 +365,8 @@ class OptimizedFalconDecoderLayer(FalconDecoderLayer):
             self.static_outputs = None
 
     def _optimized_apply_ln(self, hidden_states):
+        if not cuda_graphs_enabled():
+            return self.ln_attn(hidden_states), self.ln_mlp(hidden_states)
         if self.ln_graph is None or not _graph_inputs_match((self.static_input,), (hidden_states,)):
             self.ln_graph = torch.cuda.CUDAGraph()
             self.static_input = hidden_states.clone()

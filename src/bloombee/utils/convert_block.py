@@ -13,7 +13,6 @@ import torch.nn as nn
 from hivemind.utils.logging import get_logger
 from tensor_parallel.slicing_configs import get_bloom_config
 from transformers import PretrainedConfig
-from pynvml import *
 from bloombee.utils.debug import dprint
 from bloombee.flexgen_utils.utils import get_choice
 from bloombee.server.flexgen_tensor_parallel import FlexgenLlamaTensorParallel

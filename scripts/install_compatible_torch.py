@@ -19,6 +19,8 @@ class TorchWheel:
     min_driver_cuda: Tuple[int, int]
     min_compute_capability: Tuple[int, int]
     notes: str
+    # ROCm wheels live on their own index; using --extra-index-url could let pip pick a CUDA wheel from PyPI.
+    exclusive_index: bool = False
 
 
 WHEEL_CHOICES: Tuple[TorchWheel, ...] = (
@@ -126,6 +128,45 @@ def choose_wheel(driver_cuda: Tuple[int, int], gpus: Tuple[Tuple[str, Tuple[int,
     )
 
 
+def has_nvidia_gpu() -> bool:
+    return query_driver_cuda() is not None and bool(query_gpus())
+
+
+def has_amd_gpu() -> bool:
+    """/dev/kfd is the ROCm compute interface; the *-smi tools are a secondary signal (they may be broken)."""
+    if os.path.exists("/dev/kfd"):
+        return True
+    return any(run([tool, *rest], check=False).returncode == 0 for tool, rest in (("amd-smi", ["list"]), ("rocm-smi", [])))
+
+
+def query_rocm_version() -> Optional[Tuple[int, int]]:
+    rocm_root = os.environ.get("ROCM_PATH", "/opt/rocm")
+    try:
+        with open(os.path.join(rocm_root, ".info", "version")) as version_file:
+            return parse_version(version_file.read())
+    except (OSError, ValueError):
+        return None
+
+
+def choose_rocm_wheel() -> TorchWheel:
+    rocm_version = query_rocm_version()
+    if rocm_version is None:
+        raise SystemExit(
+            "AMD GPU detected but the ROCm version could not be read from $ROCM_PATH/.info/version. "
+            "Install ROCm, or set BLOOMBEE_TORCH_SPEC and BLOOMBEE_TORCH_INDEX_URL to override."
+        )
+    label = f"rocm{rocm_version[0]}.{rocm_version[1]}"
+    return TorchWheel(
+        label=label,
+        torch_spec="torch",
+        index_url=f"https://download.pytorch.org/whl/{label}",
+        min_driver_cuda=(0, 0),
+        min_compute_capability=(0, 0),
+        notes="Newest PyTorch ROCm wheel matching the installed ROCm release (the index must provide that ROCm version).",
+        exclusive_index=True,
+    )
+
+
 def build_install_plan(args: argparse.Namespace) -> TorchWheel:
     override_spec = args.torch_spec or os.environ.get("BLOOMBEE_TORCH_SPEC")
     override_index = args.index_url or os.environ.get("BLOOMBEE_TORCH_INDEX_URL")
@@ -137,7 +178,14 @@ def build_install_plan(args: argparse.Namespace) -> TorchWheel:
             min_driver_cuda=(0, 0),
             min_compute_capability=(0, 0),
             notes="Selected by CLI/env override.",
+            exclusive_index=args.backend == "rocm",
         )
+
+    backend = args.backend
+    if backend == "auto":
+        backend = "cuda" if has_nvidia_gpu() else "rocm" if has_amd_gpu() else "cuda"
+    if backend == "rocm":
+        return choose_rocm_wheel()
 
     driver_cuda = query_driver_cuda()
     if driver_cuda is None:
@@ -146,7 +194,8 @@ def build_install_plan(args: argparse.Namespace) -> TorchWheel:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Install a PyTorch wheel compatible with the local NVIDIA GPUs.")
+    parser = argparse.ArgumentParser(description="Install a PyTorch wheel compatible with the local NVIDIA or AMD GPUs.")
+    parser.add_argument("--backend", choices=("auto", "cuda", "rocm"), default="auto", help="GPU vendor (default: autodetect)")
     parser.add_argument("--python", default=os.environ.get("PYTHON_BIN", sys.executable), help="Python executable to use")
     parser.add_argument("--torch-spec", help="Manual torch requirement, e.g. torch==2.4.1+cu121")
     parser.add_argument("--index-url", help="Manual PyTorch wheel index URL")
@@ -170,6 +219,7 @@ def main() -> int:
         "torchvision",
         "torchaudio",
         "triton",
+        "pytorch-triton-rocm",
         *CU13_PACKAGES,
     ]
     install_command = [
@@ -177,7 +227,7 @@ def main() -> int:
         "-m",
         "pip",
         "install",
-        "--extra-index-url",
+        "--index-url" if choice.exclusive_index else "--extra-index-url",
         choice.index_url,
         choice.torch_spec,
     ]
@@ -197,7 +247,7 @@ def main() -> int:
             "-c",
             (
                 "import torch; "
-                "print('torch', torch.__version__, 'cuda runtime', torch.version.cuda); "
+                "print('torch', torch.__version__, 'cuda runtime', torch.version.cuda, 'hip runtime', torch.version.hip); "
                 "print('cuda available', torch.cuda.is_available(), 'device_count', torch.cuda.device_count()); "
                 "assert torch.cuda.is_available()"
             ),
