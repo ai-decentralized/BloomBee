@@ -154,7 +154,7 @@ class PrioritizedTaskPool(threading.Thread):
                 transfer_ms = (time.perf_counter() - transfer_start) * 1000.0
                 dst_device = moved_arg.device
                 if src_device != dst_device:
-                    if src_device.type == "cpu" and dst_device.type == "cuda":
+                    if src_device.type == "cpu" and dst_device.type in ("cuda", "mps"):
                         runtime_timing["t_cpu2gpu_ms"] += transfer_ms
                         runtime_timing["input_bytes"] += tensor_bytes
                     elif src_device.type == "cuda" and dst_device.type == "cuda":
