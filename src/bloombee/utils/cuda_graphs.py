@@ -5,6 +5,9 @@ from torch.utils._pytree import tree_flatten as _tree_flatten, tree_unflatten as
 def make_inference_graphed_callable(callable: callable, sample_args, num_warmup_iters=3):
     """Similar to torch.cuda.make_graphed_callables, but takes only one function and does not build a graph for the backward pass"""
     assert not isinstance(callable, torch.nn.Module)
+    if not all(isinstance(arg, torch.Tensor) and arg.is_cuda for arg in _tree_flatten(sample_args)[0]):
+        # CUDA graphs only exist on CUDA/ROCm devices; on CPU and MPS run the function eagerly.
+        return callable
     if torch.is_autocast_enabled() and torch.is_autocast_cache_enabled():
         raise RuntimeError(
             "make_graphed_callables does not support the autocast caching. Please set `cache_enabled=False`."

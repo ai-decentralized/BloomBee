@@ -15,6 +15,13 @@ import torch.nn.functional as F
 import numpy as np
 import sys
 from bloombee.flexgen_utils.DeviceType import DeviceType
+from bloombee.utils.accelerator import (
+    is_accelerator_tensor,
+    make_stream,
+    memory_allocated,
+    stream_context,
+    synchronize as accelerator_synchronize,
+)
 from bloombee.flexgen_utils.utils import (GB, T, cpu_mem_stats, vector_gather, torch_type, np_type,
     np_dtype_to_torch_dtype, torch_dtype_to_np_dtype,
     torch_dtype_to_num_bytes)
@@ -613,14 +620,14 @@ class TorchDevice:
                 k = k.permute(1, 2, 0).reshape(b * num_attention_heads, head_dim, src_s)
                 # shape: (b * num_attention_heads, s, head_dim)
                 v = v.permute(1, 0, 2).reshape(b * num_attention_heads, src_s, head_dim)
-                if k.is_cuda:
+                if is_accelerator_tensor(k):
                     value = self._attention_value(q, k, v, attention_mask.data,
                         b, src_s, tgt_s, num_attention_heads, head_dim)
                 else:
                     q = q.float().cpu()
                     k, v = k.float(), v.float()
                     value = self._attention_value(q, k, v, attention_mask.data,
-                        b, src_s, tgt_s, num_attention_heads, head_dim).cuda().half()
+                        b, src_s, tgt_s, num_attention_heads, head_dim).to(self.dev).half()
             else:  # Sparse attention
                 # shape: (s, b * num_attention_heads, head_dim)
                 k = k_cache.data[:src_s]
@@ -628,7 +635,7 @@ class TorchDevice:
                 # shape: (b * num_attention_heads, head_dim, s)
                 k = k.permute(1, 2, 0).reshape(b * num_attention_heads, head_dim, src_s)
 
-                if k.is_cuda:
+                if is_accelerator_tensor(k):
                     value = self._sparse_attention_value(q, k, v_new, v_cache,
                         attention_mask.data, b, src_s, tgt_s, num_attention_heads, head_dim,
                         attn_sparsity)
@@ -636,7 +643,7 @@ class TorchDevice:
                     q = q.float().cpu()
                     value = self._sparse_attention_value(q, k, v_new, v_cache,
                         attention_mask.data, b, src_s, tgt_s, num_attention_heads, head_dim,
-                        attn_sparsity).cuda().half()
+                        attn_sparsity).to(self.dev).half()
         else:  # Mixed device attention
             assert attn_sparsity >= 1.0
             value = self._mixed_device_attention(q, k_cache, v_cache,
@@ -877,7 +884,7 @@ class TorchDevice:
                 k = k.permute(1, 2, 0).reshape(b * n_head, head_dim, src_s)
                 # shape: (b * n_head, s, head_dim)
                 v = v.permute(1, 0, 2).reshape(b * n_head, src_s, head_dim)
-                if k.is_cuda:
+                if is_accelerator_tensor(k):
                     if not _MHA_GEN_DECODE_BRANCH_PROBE_EMITTED:
                         logger.info("[CACHE_PATH_BRANCH] decode_branch=dense_cuda")
                         _MHA_GEN_DECODE_BRANCH_PROBE_EMITTED = True
@@ -890,7 +897,7 @@ class TorchDevice:
                     q = q.float().cpu()
                     k, v = k.float(), v.float()
                     value = self._attention_value(q, k, v, attention_mask.data,
-                        b, src_s, tgt_s, n_head, head_dim).cuda().half()
+                        b, src_s, tgt_s, n_head, head_dim).to(self.dev).half()
                         
             else:  # Sparse attention
                 # shape: (s, b * n_head, head_dim)
@@ -899,7 +906,7 @@ class TorchDevice:
                 # shape: (b * n_head, head_dim, s)
                 k = k.permute(1, 2, 0).reshape(b * n_head, head_dim, src_s)
 
-                if k.is_cuda:
+                if is_accelerator_tensor(k):
                     value = self._sparse_attention_value(q, k, v_new, v_cache,
                         attention_mask.data, b, src_s, tgt_s, n_head, head_dim,
                         attn_sparsity)
@@ -907,7 +914,7 @@ class TorchDevice:
                     q = q.float().cpu()
                     value = self._sparse_attention_value(q, k, v_new, v_cache,
                         attention_mask.data, b, src_s, tgt_s, n_head, head_dim,
-                        attn_sparsity).cuda().half()
+                        attn_sparsity).to(self.dev).half()
         else:  # Mixed device attention
             assert attn_sparsity >= 1.0
             if not _MHA_GEN_DECODE_BRANCH_PROBE_EMITTED:
@@ -958,7 +965,7 @@ class TorchDevice:
 
     def _attention_value(self, q, k, v, mask, b, src_s, tgt_s, n_head, head_dim):
         if (
-            q.is_cuda
+            is_accelerator_tensor(q)
             and hasattr(F, "scaled_dot_product_attention")
             and os.environ.get("BLOOMBEE_DISABLE_SDPA_ATTENTION", "0") != "1"
         ):
@@ -994,7 +1001,7 @@ class TorchDevice:
         attn_weights = torch.cat([topk_weights,
             attn_weights[:, :, -1].unsqueeze(-1)], dim=-1)
 
-        if k.is_cuda:
+        if is_accelerator_tensor(k):
             v_home = v_cache
             v_buf = self.allocate((topk+1, b*n_head, head_dim), np.float16)
             topk_indices = topk_indices.cpu()
@@ -1038,7 +1045,7 @@ class TorchDevice:
         # shape: (b * n_head, s, head_dim)
         v_gpu = v_gpu.permute(1, 0, 2)
 
-        mask_gpu = mask[:b_gpu].cuda()
+        mask_gpu = mask[:b_gpu].to(self.dev)
         value_gpu = self._attention_value(q_gpu, k_gpu, v_gpu, mask_gpu,
             b_gpu, src_s, tgt_s, n_head, head_dim)
 
@@ -1059,7 +1066,7 @@ class TorchDevice:
         value_cpu = self._attention_value(q_cpu, k_cpu, v_cpu, mask_cpu,
             b_cpu, src_s, tgt_s, n_head, head_dim)
 
-        value = torch.cat([value_gpu, value_cpu.cuda().half()], dim=0)
+        value = torch.cat([value_gpu, value_cpu.to(self.dev).half()], dim=0)
         return value
 
     def mlp(self, inputs, wi, bi, wo, bo, w_ln, b_ln, donate):
@@ -1104,12 +1111,16 @@ class TorchDevice:
         return TorchTensor.create_from_torch(out, self)
 
     def synchronize(self):
-        torch.cuda.synchronize()
+        # A CPU "device" still has to wait for in-flight accelerator copies (the original behavior).
+        accelerator_synchronize(self.dev if self.dev.type == "mps" else None)
 
     def mem_stats(self):
         if self.device_type == DeviceType.CUDA:
             cur_mem = torch.cuda.memory_allocated(self.dev)
             peak_mem = torch.cuda.max_memory_allocated(self.dev)
+        elif self.device_type == DeviceType.MPS:
+            cur_mem = memory_allocated(self.dev)
+            peak_mem = 0
         elif self.device_type == DeviceType.CPU:
             cur_mem = cpu_mem_stats()
             peak_mem = 0
@@ -1119,7 +1130,7 @@ class TorchDevice:
         return cur_mem, peak_mem
 
     def print_stats(self, output_file=None):
-        torch.cuda.synchronize()
+        accelerator_synchronize(self.dev if self.dev.type == "mps" else None)
         cur_mem, peak_mem = self.mem_stats()
 
         if output_file is not None:
@@ -1392,12 +1403,17 @@ def map_to_torch_tensor(tensor, indices):
 
 def copy_worker_func(queue, cuda_id):
     """The copy worker thread."""
-    torch.cuda.set_device(cuda_id)
+    use_cuda = torch.cuda.is_available()
+    if use_cuda:
+        torch.cuda.set_device(cuda_id)
+        # Pinned cpu buffer used as a relay for cpu <-> cuda copies
+        cpu_buf = torch.empty((1 * GB,), dtype=torch.float16, pin_memory=True)
+    else:
+        # CPU / MPS: no pinned memory or streams, copy directly
+        cpu_buf = None
+    copy_stream = make_stream()
 
-    cpu_buf = torch.empty((1 * GB,), dtype=torch.float16, pin_memory=True)
-    copy_stream = torch.cuda.Stream()
-
-    with torch.cuda.stream(copy_stream), torch.inference_mode():
+    with stream_context(copy_stream), torch.inference_mode():
         while True:
             item = queue.get()
             if item is None:
@@ -1408,8 +1424,8 @@ def copy_worker_func(queue, cuda_id):
             src_data = map_to_torch_tensor(src, src_indices)
             dst_data = map_to_torch_tensor(dst, dst_indices)
 
-            if (src.device.device_type == DeviceType.CUDA or
-                dst.device.device_type == DeviceType.CUDA):
+            if use_cuda and (src.device.device_type == DeviceType.CUDA or
+                             dst.device.device_type == DeviceType.CUDA):
                 # Use a pinned cpu buffer as a relay
                 size = np.prod(src_data.shape)
                 tmp_cpu_buf = cpu_buf[:size].view(src_data.shape)
