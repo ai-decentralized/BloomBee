@@ -38,11 +38,14 @@ class LMHead(nn.Module):
         if self.use_chunked_forward == "auto":
             if platform.machine() == "x86_64":
                 # Import of cpufeature may crash on non-x86_64 machines
-                from cpufeature import CPUFeature
+                try:
+                    from cpufeature import CPUFeature
+                except ImportError:  # ARM: пакета нет, AVX512 тоже
+                    CPUFeature = {}
 
                 # If the CPU supports AVX512, plain bfloat16 is ~10x faster than chunked_forward().
                 # Otherwise, it's ~8x slower.
-                self.use_chunked_forward = not (CPUFeature["AVX512f"] and CPUFeature["OS_AVX512"])
+                self.use_chunked_forward = not (CPUFeature.get("AVX512f", False) and CPUFeature.get("OS_AVX512", False))
             else:
                 self.use_chunked_forward = True
         self.chunked_forward_step = config.chunked_forward_step
