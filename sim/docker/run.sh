@@ -187,7 +187,7 @@ case "$COMMAND" in
       --delay-ms "$NETEM_DELAY_MS" --jitter-ms "$NETEM_JITTER_MS" \
       --loss-pct "$NETEM_LOSS_PCT" --rate-mbit "$NETEM_RATE_MBIT" \
       --netem-enable "${NETEM_ENABLE:-1}" \
-      "${gpu_arg[@]}" \
+      ${gpu_arg[@]+"${gpu_arg[@]}"} \
       --output "$GENERATED"
     compose up -d --remove-orphans bootstrap
     addr="$(wait_for_bootstrap)"
@@ -320,8 +320,10 @@ case "$COMMAND" in
     load_env
     compose ps
     echo
-    mapfile -t ids < <(compose ps -q 2>/dev/null || true)
-    if [[ ${#ids[@]} -gt 0 && -n "${ids[0]}" ]]; then
+    # no mapfile: macOS ships bash 3.2
+    ids=()
+    while IFS= read -r id; do [[ -n "$id" ]] && ids+=("$id"); done < <(compose ps -q 2>/dev/null || true)
+    if [[ ${#ids[@]} -gt 0 ]]; then
       docker stats --no-stream --format \
         'table {{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.NetIO}}' \
         "${ids[@]}"
