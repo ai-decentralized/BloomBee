@@ -32,7 +32,7 @@ speedtest-cli==2.1.3
 tensor_parallel==1.0.23
 humanfriendly==10.0
 async-timeout==5.0.1
-cpufeature==0.2.1
+cpufeature==0.2.1; platform_machine == "x86_64"
 Dijkstar==2.6.0
 attrs==26.1.0
 nvidia-ml-py==13.615.71
