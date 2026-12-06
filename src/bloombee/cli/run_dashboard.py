@@ -103,7 +103,7 @@ def main():
         torch_dtype=args.client_dtype,
         device=args.client_device,
     )
-    nodes = None if args.no_docker else DockerNodeManager(args.docker_url)
+    nodes = None if args.no_docker else DockerNodeManager(args.docker_url, bootstrap_addr=args.initial_peers[0])
     if not args.admin_token:
         logger.warning("No --admin_token: anyone who can open the dashboard can manage nodes")
 

@@ -37,8 +37,11 @@ for node management. The port is bound to `127.0.0.1` only.
 ./dashboard/run.sh down
 ```
 
-Workers added from the dashboard get the compose project label, so `./sim/docker/run.sh down`
-removes them together with the rest of the swarm.
+Workers added from the dashboard are not part of the generated compose file, so
+`./sim/docker/run.sh down` / `up` leave them alone (remove them with the "Remove" button).
+If the swarm was recreated while they were stopped (new network after `up`, new bootstrap id
+after `down --clean`), "Start" / "Restart" recreates the container with the same blocks, name and
+IP, attached to the current network and bootstrap.
 
 ## Any other swarm
 

@@ -33,8 +33,11 @@ class NodeManagerUnavailable(RuntimeError):
 
 
 class DockerNodeManager:
-    def __init__(self, docker_url: Optional[str] = None):
+    def __init__(self, docker_url: Optional[str] = None, bootstrap_addr: Optional[str] = None):
         self.docker_url = docker_url
+        # The swarm the dashboard is attached to. Workers added from the dashboard are re-pointed
+        # to it if the swarm was recreated while they were stopped.
+        self.bootstrap_addr = bootstrap_addr
         self._client = None
         self.error: Optional[str] = None
 
@@ -82,13 +85,19 @@ class DockerNodeManager:
     # ------------------------------------------------------------------ actions
 
     def start(self, name: str) -> None:
-        self._get(name).start()
+        container = self._repair_if_stale(self._get(name))
+        container.start()
 
     def stop(self, name: str, timeout: int = 10) -> None:
         self._get(name).stop(timeout=timeout)
 
     def restart(self, name: str, timeout: int = 10) -> None:
-        self._get(name).restart(timeout=timeout)
+        container = self._get(name)
+        if self._stale_reason(container) is not None:
+            container.stop(timeout=timeout)
+            self._repair_if_stale(container).start()
+        else:
+            container.restart(timeout=timeout)
 
     def remove(self, name: str) -> None:
         container = self._get(name)
@@ -163,6 +172,25 @@ class DockerNodeManager:
         labels[CREATED_LABEL] = "1"
         labels["org.bloombee.dashboard.template"] = source.name
 
+        container = self._create(
+            attrs,
+            name=name,
+            env=env,
+            command=command,
+            labels=labels,
+            network_name=endpoint_network,
+            static_ip=static_ip,
+            host_network=network_mode == "host",
+        )
+        container.start()
+        container.reload()
+        logger.info(f"Started worker {name} (blocks {blocks}) cloned from {source.name}")
+        return describe_container(container.attrs)
+
+    def _create(self, attrs, *, name, env, command, labels, network_name, static_ip, host_network):
+        """Create (not start) a container with the image, mounts and limits of ``attrs``."""
+        config = attrs["Config"]
+        host_config = attrs["HostConfig"]
         create_kwargs: Dict[str, Any] = dict(
             image=config["Image"],
             command=command or None,
@@ -180,26 +208,93 @@ class DockerNodeManager:
             nano_cpus=host_config.get("NanoCpus") or None,
             device_requests=_device_requests(host_config.get("DeviceRequests")),
         )
-        if network_mode == "host":
+        if host_network:
             create_kwargs["network_mode"] = "host"
-        elif endpoint_network:
-            create_kwargs["network"] = endpoint_network
+        elif network_name and not static_ip:
+            create_kwargs["network"] = network_name
         create_kwargs = {k: v for k, v in create_kwargs.items() if v is not None}
 
-        if endpoint_network and static_ip:
+        if network_name and static_ip and not host_network:
             # The IP must be set at connect time, so create detached from the network first.
-            network = self.client.networks.get(endpoint_network)
-            create_kwargs.pop("network", None)
+            network = self.client.networks.get(network_name)
             create_kwargs["network_mode"] = "none"
             container = self.client.containers.create(**create_kwargs)
             self.client.api.disconnect_container_from_network(container.id, "none")
             network.connect(container, ipv4_address=static_ip)
-        else:
-            container = self.client.containers.create(**create_kwargs)
-        container.start()
-        container.reload()
-        logger.info(f"Started worker {name} (blocks {blocks}) cloned from {source.name}")
-        return describe_container(container.attrs)
+            return container
+        return self.client.containers.create(**create_kwargs)
+
+    def _stale_reason(self, container) -> Optional[str]:
+        """Why a dashboard-added worker cannot start as is, or None.
+
+        ``./sim/docker/run.sh up`` recreates the swarm network (new id) and ``down --clean`` gives the
+        bootstrap a new peer id. Compose recreates its own services, but the workers added from the
+        dashboard keep pointing at the old network / bootstrap and fail with "network ... not found".
+        """
+        if container.labels.get(CREATED_LABEL) != "1":
+            return None
+        import docker.errors
+
+        for net_name, endpoint in (container.attrs.get("NetworkSettings", {}).get("Networks") or {}).items():
+            if net_name in ("none", "host", "bridge"):
+                continue
+            try:
+                current = self.client.networks.get(net_name)
+            except docker.errors.NotFound:
+                raise ValueError(f"Network {net_name} does not exist. Start the swarm first: ./sim/docker/run.sh up")
+            if endpoint.get("NetworkID") and current.id != endpoint["NetworkID"]:
+                return f"network {net_name} was recreated"
+        env = _env_dict(container.attrs["Config"].get("Env") or [])
+        if self.bootstrap_addr and "BOOTSTRAP_ADDR" in env and env["BOOTSTRAP_ADDR"] != self.bootstrap_addr:
+            return "bootstrap address changed"
+        return None
+
+    def _repair_if_stale(self, container):
+        reason = self._stale_reason(container)
+        if reason is None:
+            return container
+        attrs = container.attrs
+        config = attrs["Config"]
+        env = _env_dict(config.get("Env") or [])
+        if self.bootstrap_addr and "BOOTSTRAP_ADDR" in env:
+            env["BOOTSTRAP_ADDR"] = self.bootstrap_addr
+        networks = attrs.get("NetworkSettings", {}).get("Networks") or {}
+        network_name, static_ip = None, None
+        for net_name, endpoint in networks.items():
+            if net_name not in ("none", "host", "bridge"):
+                network_name = net_name
+                static_ip = (endpoint.get("IPAMConfig") or {}).get("IPv4Address")
+                break
+        name = container.name
+        logger.info(f"Recreating {name}: {reason}")
+        container.remove(force=True)
+        if network_name and static_ip:
+            # Keep the old address if nobody took it in the new network.
+            if static_ip in self._used_ips():
+                static_ip = self._free_ip(network_name)
+            if "ANNOUNCE_IP" in env:
+                env["ANNOUNCE_IP"] = static_ip
+        return self._create(
+            attrs,
+            name=name,
+            env=env,
+            command=list(config.get("Cmd") or []),
+            labels=dict(config.get("Labels") or {}),
+            network_name=network_name,
+            static_ip=static_ip,
+            host_network=attrs["HostConfig"].get("NetworkMode") == "host",
+        )
+
+    def _used_ips(self) -> set:
+        used = set()
+        for container in self.client.containers.list(all=True):
+            for net in (container.attrs.get("NetworkSettings", {}).get("Networks") or {}).values():
+                if net.get("IPAddress"):
+                    used.add(net["IPAddress"])
+                ipam = net.get("IPAMConfig") or {}
+                if ipam.get("IPv4Address"):
+                    used.add(ipam["IPv4Address"])
+        return used
 
     def _free_ip(self, network_name: str) -> str:
         network = self.client.networks.get(network_name)
@@ -207,15 +302,7 @@ class DockerNodeManager:
         subnet = next((c["Subnet"] for c in configs if ":" not in c.get("Subnet", "")), None)
         if subnet is None:
             raise ValueError(f"Network {network_name} has no IPv4 subnet")
-        used = set()
-        for container in self.client.containers.list(all=True):
-            for net in (container.attrs.get("NetworkSettings", {}).get("Networks") or {}).values():
-                for key in ("IPAddress",):
-                    if net.get(key):
-                        used.add(net[key])
-                ipam = net.get("IPAMConfig") or {}
-                if ipam.get("IPv4Address"):
-                    used.add(ipam["IPv4Address"])
+        used = self._used_ips()
         gateways = {c.get("Gateway") for c in configs}
         for host in list(ipaddress.ip_network(subnet).hosts())[10:]:
             if str(host) not in used and str(host) not in gateways:
