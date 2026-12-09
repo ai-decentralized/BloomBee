@@ -167,7 +167,7 @@ class OptimizedLlamaDecoderLayer(LlamaDecoderLayer):
 
         self.input_layernorm = FLEX_LlamaRMSNorm(config.hidden_size, eps=config.rms_norm_eps)
         self.post_attention_layernorm = FLEX_LlamaRMSNorm(config.hidden_size, eps=config.rms_norm_eps)
-        self.lm_head = SimpleLMHead(hidden_size=config.hidden_size, vocab_size=config.vocab_size).to("cuda")
+        self.lm_head = SimpleLMHead(hidden_size=config.hidden_size, vocab_size=config.vocab_size).to(self.env.gpu.dev)
         self.lm_head.requires_grad_(False)
         self.lm_head.to(dtype=torch.float16)
 
