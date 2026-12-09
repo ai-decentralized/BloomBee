@@ -69,17 +69,12 @@ def fix_recursive_import():
     from bloombee.flexgen_utils import compression
     general_copy_compressed = compression.general_copy_compressed
     TorchCompressedDevice = compression.TorchCompressedDevice
-from pynvml import *
+from bloombee.utils.cuda_compat import get_device_memory_used_bytes
 
 def see_memory_usage(message, force=True):
 	logger = ''
 	logger += message
-	nvmlInit()
- 
-	# nvidia_smi.nvmlInit()
-	handle = nvmlDeviceGetHandleByIndex(0)
-	info = nvmlDeviceGetMemoryInfo(handle)
-	logger += "\n Nvidia-smi: " + str((info.used) / 1024 / 1024 / 1024) + " GB"
+	logger += "\n Device-wide used: " + str(get_device_memory_used_bytes() / 1024 / 1024 / 1024) + " GB"
 	
 	logger += '\n    Memory Allocated: '+str(torch.cuda.memory_allocated() / (1024 * 1024 * 1024)) +'  GigaBytes\n'
 	logger +=   'Max Memory Allocated: ' + str(

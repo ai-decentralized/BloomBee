@@ -1,10 +1,54 @@
 from __future__ import annotations
 
+import os
 import re
 import subprocess
-from typing import Optional, Tuple
+from typing import Optional, Tuple, Union
 
 import torch
+
+
+def is_rocm() -> bool:
+    """True when PyTorch is a ROCm/HIP build (it still exposes the `torch.cuda` API and the "cuda" device name)."""
+    return getattr(torch.version, "hip", None) is not None
+
+
+def get_gpu_backend() -> str:
+    """Return one of "cuda", "rocm", "mps" or "cpu" for the accelerator PyTorch can actually use."""
+    if torch.cuda.is_available():
+        return "rocm" if is_rocm() else "cuda"
+    if torch.backends.mps.is_available():
+        return "mps"
+    return "cpu"
+
+
+def get_device_memory_used_bytes(device: Union[torch.device, int, None] = None) -> int:
+    """Device-wide used memory (all processes), the vendor-neutral replacement for NVML's `memory.used`."""
+    free, total = torch.cuda.mem_get_info(device)
+    return total - free
+
+
+def cuda_graphs_enabled() -> bool:
+    """CUDA/HIP graphs can be turned off with BLOOMBEE_DISABLE_CUDA_GRAPHS=1 (e.g. to debug a ROCm build)."""
+    return os.environ.get("BLOOMBEE_DISABLE_CUDA_GRAPHS", "0").lower() not in ("1", "true", "yes")
+
+
+def _run_amd_smi() -> Optional[str]:
+    for command in (("amd-smi", "list"), ("rocm-smi", "--showproductname")):
+        try:
+            completed = subprocess.run(
+                command,
+                check=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                timeout=10,
+            )
+        except (FileNotFoundError, subprocess.SubprocessError):
+            continue
+        if completed.stdout.strip():
+            return completed.stdout.strip()
+    return None
 
 
 def _run_nvidia_smi(*args: str) -> Optional[str]:
@@ -55,6 +99,21 @@ def get_cuda_unavailable_diagnostic() -> Optional[str]:
 
     if torch.cuda.is_available():
         return None
+
+    if is_rocm():
+        return (
+            f"PyTorch is a ROCm build (torch={torch.__version__}, torch.version.hip={torch.version.hip}) "
+            "but no GPU is usable. Check that the amdgpu driver is loaded, that your user is in the "
+            "`render` and `video` groups, and that the ROCm version matches the PyTorch wheel. "
+            "On officially unsupported GPUs you may need HSA_OVERRIDE_GFX_VERSION."
+        )
+
+    if torch.version.cuda is None and _run_amd_smi():
+        return (
+            f"An AMD GPU is visible to amd-smi/rocm-smi, but PyTorch (torch={torch.__version__}) is a CPU-only "
+            "build. Install a ROCm wheel with `python scripts/install_compatible_torch.py`, "
+            "then rerun `pip install -e .`."
+        )
 
     gpu_names = _visible_gpu_names()
     if not gpu_names:

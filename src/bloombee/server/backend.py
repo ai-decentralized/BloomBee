@@ -32,7 +32,6 @@ from bloombee.utils.microbatch_config import (
     MBPIPE_LOG_PREFIX,
 )
 from bloombee.utils.real_activation_dumper import capture_activation
-from pynvml import *
 import time
 import threading
 

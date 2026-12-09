@@ -195,8 +195,6 @@ def apply_rotary_pos_emb(q, k, cos, sin):
 
 DUMMY_WEIGHT = "_DUMMY_"  # Use dummy weights for benchmark purposes
 
-from pynvml import *
-
 def init_weight_list(weight_specs, policy, env):
     
     dev_percents = [policy.w_disk_percent, policy.w_cpu_percent, policy.w_gpu_percent]
