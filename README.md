@@ -415,6 +415,21 @@ python benchmarks/benchmark_training.py \
   --n_steps 20
 ```
 
+The fast path (`BLOOMBEE_MONOLITHIC=1`, the deployment this fork targets) has a
+one-command benchmark: it starts one GPU worker with the packed-graph executor and
+the decode-chain listener, opens N concurrent chain sessions, and removes its
+containers afterwards:
+
+```bash
+./scripts/run_fast_path.sh bench --rows 8 --clients 8 --steps 64
+```
+
+`--rows` is the replay width (sessions served per pass over the weights) and
+`--clients` the number of concurrent sessions. `serve` leaves the worker running
+for `bloombee.cli.run_chat`, `down` stops it, `--help` lists every option. The
+model cache defaults to `~/.cache/bloombee-hf`; the first run downloads the model
+there.
+
 ---
 
 ## Examples
