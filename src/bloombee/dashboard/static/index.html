@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BloomBee Dashboard</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%23e0a526'/><circle cx='16' cy='16' r='6' fill='%23533d0c'/></svg>">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="logo"></span>BloomBee <span class="muted">dashboard</span></div>
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="swarm" role="tab">Сеть</button>
+    <button class="tab" data-tab="chat" role="tab">Чат</button>
+    <button class="tab" data-tab="nodes" role="tab">Узлы</button>
+  </nav>
+  <div class="status-line"><span id="conn-dot" class="dot"></span><span id="conn-text" class="muted">подключение…</span></div>
+</header>
+
+<main>
+  <!-- ============================== SWARM ============================== -->
+  <section id="tab-swarm" class="panel active">
+    <div class="kpis">
+      <div class="kpi"><div class="kpi-label">Модели</div><div class="kpi-value" id="kpi-models">–</div></div>
+      <div class="kpi"><div class="kpi-label">Узлы онлайн</div><div class="kpi-value" id="kpi-servers">–</div></div>
+      <div class="kpi"><div class="kpi-label">Покрытие блоков</div><div class="kpi-value" id="kpi-coverage">–</div></div>
+      <div class="kpi"><div class="kpi-label">Средняя скорость, ток/с</div><div class="kpi-value" id="kpi-speed">–</div></div>
+    </div>
+    <div id="swarm-error" class="alert hidden"></div>
+    <div id="models"></div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Узлы в DHT</h2>
+        <span class="muted small" id="swarm-updated"></span>
+      </div>
+      <div class="table-wrap">
+        <table class="table" id="peers-table">
+          <thead><tr>
+            <th>Узел</th><th>Состояние</th><th>Адрес</th><th>Блоки</th><th title="Оценка пропускной способности сервера">Throughput</th>
+            <th title="Свободное место в KV-кэше">KV-кэш, ток.</th><th>dtype</th><th>Версия</th><th title="Пинг до следующих по маршруту узлов">Пинги</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="empty muted hidden" id="peers-empty">Пока ни один сервер не объявил свои блоки в DHT.</p>
+    </div>
+  </section>
+
+  <!-- ============================== CHAT ============================== -->
+  <section id="tab-chat" class="panel">
+    <div class="chat-layout">
+      <aside class="card chat-settings">
+        <h2>Параметры</h2>
+        <label>Модель
+          <select id="chat-model"></select>
+        </label>
+        <label>Макс. новых токенов <span class="muted" id="max-tokens-val">64</span>
+          <input type="range" id="chat-max-tokens" min="1" max="512" value="64">
+        </label>
+        <label>Температура <span class="muted" id="temp-val">0.0</span>
+          <input type="range" id="chat-temp" min="0" max="2" step="0.1" value="0">
+        </label>
+        <label>Top-p <span class="muted" id="topp-val">0.9</span>
+          <input type="range" id="chat-topp" min="0.05" max="1" step="0.05" value="0.9">
+        </label>
+        <label class="check"><input type="checkbox" id="chat-template" checked> Чат-шаблон модели</label>
+        <label>Системный промпт
+          <textarea id="chat-system" rows="2" placeholder="необязательно"></textarea>
+        </label>
+        <p class="muted small">Температура 0 = жадное декодирование (быстрый путь BloomBee).</p>
+      </aside>
+
+      <div class="chat-main">
+        <div class="card chat-log" id="chat-log">
+          <p class="empty muted" id="chat-empty">Выберите модель и отправьте промпт. Ответ придёт потоком, а под ним появится статистика: время до первого токена, скорость, число токенов и маршрут по узлам.</p>
+        </div>
+        <form class="chat-input" id="chat-form">
+          <textarea id="chat-prompt" rows="3" placeholder="Напишите промпт… (Ctrl+Enter — отправить)" required></textarea>
+          <button class="btn primary" id="chat-send" type="submit">Отправить</button>
+        </form>
+      </div>
+
+      <aside class="card chat-stats">
+        <h2>Статистика сессии</h2>
+        <dl class="stats-grid" id="stats-totals"></dl>
+        <h3>Скорость по запросам, ток/с</h3>
+        <div class="spark" id="stats-spark"></div>
+        <p class="muted small" id="stats-note"></p>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ============================== NODES ============================== -->
+  <section id="tab-nodes" class="panel">
+    <div id="nodes-unavailable" class="alert hidden"></div>
+    <div class="card">
+      <div class="card-head">
+        <h2>Контейнеры BloomBee на этой машине</h2>
+        <div class="row gap">
+          <input type="password" id="admin-token" placeholder="токен администратора" class="token-input" autocomplete="off">
+          <button class="btn" id="nodes-refresh">Обновить</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="table" id="nodes-table">
+          <thead><tr><th>Контейнер</th><th>Роль</th><th>Статус</th><th>Блоки</th><th>IP</th><th>Модель</th><th>В DHT</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="empty muted hidden" id="nodes-empty">Контейнеры BloomBee не найдены.</p>
+    </div>
+
+    <div class="card">
+      <h2>Добавить воркер</h2>
+      <p class="muted small">Новый контейнер копирует настройки выбранного воркера (образ, сеть, ресурсы, GPU), меняются только блоки, имя и адрес.</p>
+      <form id="add-form" class="row gap wrap">
+        <label>Шаблон <select id="add-template"></select></label>
+        <label>Блоки <input id="add-blocks" placeholder="0:14" pattern="\d+:\d+" required size="8"></label>
+        <label>Имя <input id="add-name" placeholder="авто" size="22"></label>
+        <button class="btn primary" type="submit">Запустить</button>
+      </form>
+      <div id="add-hint" class="muted small"></div>
+    </div>
+  </section>
+</main>
+
+<dialog id="logs-dialog">
+  <div class="card-head"><h2 id="logs-title">Логи</h2><button class="btn" id="logs-close">Закрыть</button></div>
+  <pre id="logs-body"></pre>
+</dialog>
+<div id="toast" class="toast hidden"></div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

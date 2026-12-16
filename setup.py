@@ -97,5 +97,11 @@ setup(
             "isort==5.10.1",  
             "psutil",  
         ],  
+        "dashboard": [
+            "fastapi>=0.110",
+            "uvicorn>=0.29",
+            "docker>=7.0",
+        ],
     },  
+    package_data={"bloombee.dashboard": ["static/*"]},
 )

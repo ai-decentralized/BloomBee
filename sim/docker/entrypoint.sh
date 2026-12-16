@@ -74,6 +74,7 @@ if [[ "$ROLE" == "server" ]]; then
     --announce_maddrs "/ip4/${ANNOUNCE_IP}/tcp/31340" \
     --block_indices "${BLOCKS:?BLOCKS is required}" \
     --dht_prefix "$DHT_PREFIX" \
+    --cache_dir "${HUGGINGFACE_HUB_CACHE:-/opt/hf/hub}" \
     --device "$DEVICE" \
     --torch_dtype "$DTYPE" \
     --num_handlers 1 \
