@@ -1,7 +1,12 @@
 """
-Usage:
-python3 -m petals.models.llama.flex_llama --model huggingface repo --gpu-batch-size 32 --percent 100 0 100 0 100 0
-modified on flex_opt.py
+Standalone single-machine FlexGen LLaMA runner (local weights, no swarm):
+
+python3 -m bloombee.models.llama.flex_llama --model huggingface repo --gpu-batch-size 32 --percent 100 0 100 0 100 0
+
+`--percent` takes six numbers: weight GPU/CPU, attention cache GPU/CPU, activations GPU/CPU.
+It exists only in this standalone script. The distributed server
+(`python -m bloombee.cli.run_server`) exposes the weight/cache split as
+`--w_gpu_percent` / `--cache_gpu_percent`, keeps activations on GPU, and never offloads to disk.
 """
 
 import argparse

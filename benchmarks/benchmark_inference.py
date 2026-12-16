@@ -41,7 +41,9 @@ def main():
     parser.add_argument("--seq_len", type=int, default=2048, help="Number of tokens to generate (generation length)")
     parser.add_argument("--prompt_len", type=int, default=None, help="Desired prompt/prefill length in tokens (optional)")
     parser.add_argument("--warmup_steps", type=int, default=1, help="Number of warmup steps")
-    parser.add_argument("--batch_size", type=int, default=1, help="Client batch size (number of sequences to generate in parallel)")
+    parser.add_argument("--batch_size", type=int, default=1, help="Client batch size (sequences generated in parallel). Must not exceed the workers' "
+             "--batch_size, and the fast path (BLOOMBEE_MONOLITHIC=1) refuses anything above 1: "
+             "use --n_processes for aggregate throughput there.")
     parser.add_argument(
         "--early_terminate_steps",
         type=int,
@@ -80,6 +82,13 @@ def main():
              "server-to-server relay hop is broken or unreachable even though client<->server works.",
     )
     args = parser.parse_args()
+
+    if args.client_device.startswith("cuda") and not torch.cuda.is_available():
+        parser.error(
+            f"--client_device {args.client_device} requires CUDA, but no NVIDIA GPU is visible in this process. "
+            "Inside Docker, pass `--gpus all` to `docker run`; on bare metal, check the NVIDIA driver. "
+            "Use `--client_device cpu` to keep the client on CPU."
+        )
 
     if args.n_processes == "n_gpus":
         args.n_processes = torch.cuda.device_count()

@@ -114,7 +114,7 @@ A **Distributed Hash Table (DHT)** keeps track of which server hosts which layer
 
 Any HuggingFace model with a matching architecture can be served. Use `AutoDistributedModelForCausalLM` to load a model automatically.
 
-> **Note:** Qwen3 (152k vocab) and Gemma-4 (262k vocab) have large vocabularies, so the client-side LM head matmul dominates decode latency on CPU. Use a GPU client for these families (`model.to("cuda")`, or `--client_device cuda` in `benchmarks/benchmark_inference.py`).
+> **Note:** Qwen3 (152k vocab) and Gemma-4 (262k vocab) have large vocabularies, so the client-side LM head matmul dominates decode latency on CPU. Use a GPU client for these families (`model.to("cuda")`, or `--client_device cuda` in `benchmarks/benchmark_inference.py`; in Docker the client container then needs `--gpus all`).
 
 ---
 
@@ -230,6 +230,17 @@ python benchmarks/benchmark_inference.py \
   --seq_len 128
 ```
 
+To decode several sequences in parallel on a standard-path worker (`BLOOMBEE_MONOLITHIC=0`), pass
+`--batch_size N` to the client and start the workers with at least that capacity (`--batch_size N`).
+A request whose batch exceeds a worker's `--batch_size` is rejected with `Requested batch size N
+exceeds server capacity M`, and the client keeps retrying with exponential backoff, so it looks like
+a hang — restart the worker with a larger `--batch_size` instead.
+
+On the fast path (`BLOOMBEE_MONOLITHIC=1`, the deployment this fork targets) one request is one
+session, batch-1: a bigger batch is refused with `UNSUPPORTED_REQUEST`, and parallel work comes from
+N client processes (or N chain sessions, which one worker serves in a single replay). Note that
+`--max_batch_size` is yet another knob: it limits the number of *tokens* in one forward batch.
+
 <!-- #### Fine-tuning
 
 ```bash
@@ -273,8 +284,11 @@ Loads and serves transformer blocks on a peer in the swarm.
 | `--identity_path` | — | Path to store/load this peer's persistent identity key |
 | `--quant_type` | none | Quantization: `int8` (LLM.int8) or `nf4` (QLoRA 4-bit) |
 | `--torch_dtype` | auto | Model precision: `float32`, `float16`, `bfloat16` |
+| `--w_gpu_percent` | 100 | Percent of each block's weights kept on GPU; the rest is offloaded to CPU (FlexGen) |
+| `--cache_gpu_percent` | 100 | Percent of the KV cache kept on GPU; the rest is offloaded to CPU (FlexGen) |
 | `--throughput` | `auto` | Reported throughput in tokens/sec; use `eval` to measure or `dry_run` to skip |
 | `--cache_dir` | — | Directory to cache downloaded model weights |
+| `--batch_size` | 1 | Number of sequences processed in parallel (GPU batch size); clients can request up to this value |
 | `--max_batch_size` | 2048 | Maximum number of tokens per forward batch |
 
 ---
