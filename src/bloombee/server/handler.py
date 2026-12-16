@@ -2673,7 +2673,11 @@ class TransformerConnectionHandler(ConnectionHandler):
         active_adapter = metadata.get("active_adapter", "")
         if active_adapter and (active_adapter not in self.adapters):
             raise KeyError(f"adapter {active_adapter} not found")
-        return active_adapter
+        if not active_adapter:
+            return ""
+        from bloombee.utils.peft import adapter_key
+
+        return adapter_key(active_adapter)
 
     def _serialize_grads(
         self,

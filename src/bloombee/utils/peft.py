@@ -183,6 +183,16 @@ class LoraLinear(AdapterContextMixin, lora.Linear):
 
 
 # Note: bitsandbytes quantization support removed - only standard Linear layers are supported
+def adapter_key(name: str) -> str:
+    """Module-safe key for an adapter id.
+
+    Adapters are addressed by HuggingFace repo id ("org/name"), but they are
+    registered as nn.ModuleDict keys, which reject dots and slashes. Both the
+    registration side and the request side go through this function.
+    """
+    return re.sub(r"[^0-9A-Za-z_]", "_", name or "")
+
+
 def create_lora_adapter(block):
     for module_name, module in block.named_modules():
         if isinstance(module, LoraLinear):

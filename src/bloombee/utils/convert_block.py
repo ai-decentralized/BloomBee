@@ -187,6 +187,10 @@ def convert_block(
                 and output_device is not None
             )
 
+            # adapter helpers walk the module tree; expose the wrapped block's tree
+            self.named_modules = module.named_modules
+            self.named_children = module.named_children
+
             self._param_devices = {}   # name → torch.device
             self._cpu_offload = False
 
@@ -302,16 +306,18 @@ def convert_block(
     dprint('adapters ', adapters )
     if adapters:
         
-        from bloombee.utils.peft import add_adapter_to_block, create_lora_adapter, load_peft
+        from bloombee.utils.peft import add_adapter_to_block, adapter_key, create_lora_adapter, load_peft
 
-        create_lora_adapter(tp_block)
+        create_lora_adapter(block)
         for adapter_name in adapters:
             adapter_config, adapter_state_dict = load_peft(
                 adapter_name,
                 block_idx=block_index,
                 **kwargs,
             )
-            add_adapter_to_block(tp_block, block_index, adapter_name, adapter_config, adapter_state_dict)
+            add_adapter_to_block(
+                tp_block, block_index, adapter_key(adapter_name), adapter_config, adapter_state_dict
+            )
 
     return tp_block
 
