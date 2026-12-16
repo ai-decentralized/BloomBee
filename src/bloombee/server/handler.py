@@ -25,6 +25,7 @@ from hivemind.utils.logging import get_logger
 from hivemind.utils.streaming import split_for_streaming
 
 import bloombee
+from bloombee.constants import UNSUPPORTED_REQUEST
 from bloombee.data_structures import CHAIN_DELIMITER, UID_DELIMITER, Handle, ModuleUID
 from bloombee.server.backend import TransformerBackend
 from bloombee.server.memory_cache import AllocationFailed
@@ -257,6 +258,12 @@ class TransformerConnectionHandler(ConnectionHandler):
         self._session_comm_timing: Dict[str, Dict[str, Dict[str, float]]] = {}
         self._session_background_push_tasks: Dict[str, set] = {}
         self._p2p_max_msg_size = p2p_max_msg_size or get_default_p2p_max_msg_size()
+        # [MONOLITHIC] opt-in fast path: execute the whole owned span as one captured graph
+        self._monolithic_disabled = os.environ.get("BLOOMBEE_MONOLITHIC", "0") != "1"
+        # [FAST-ONLY] With a built fast path, a request it cannot serve is an error,
+        # not a silent 13-18x slowdown (see _reject_unsupported). BLOOMBEE_FAST_ONLY=0
+        # restores the old fallback; the default is on.
+        self._fast_only = os.environ.get("BLOOMBEE_FAST_ONLY", "1") == "1"
         # [MBPIPE] Cross-stage pipeline tracking (immediate mode pushes straight
         # into the session queue; only counters are kept per (session_id, step_id))
         # Key: (session_id, step_id) -> expected number of micro-batches
@@ -926,7 +933,36 @@ class TransformerConnectionHandler(ConnectionHandler):
                     # print('before async for output_tensors, can_push, step_metadata in iterate_rpc_inference() ') ###
                     # print_time_now('')
                     # offload_logger.info(" Start inference iteration")
-                    async for output_tensors, can_push, step_metadata in iterate_rpc_inference(
+                    # Fast path and standard path share the same generator contract
+                    # (tensors, can_push, metadata), so the handler keeps doing push /
+                    # response bookkeeping for both.
+                    _req_batch = request.tensors[0].size[0] if request.tensors else 1
+                    mono, mono_slot = None, None
+                    # Why the fast path cannot serve this request, if it cannot. These
+                    # are the same guards as before; on a fast-only worker they turn
+                    # into an error instead of a silent drop to the standard path.
+                    _unsupported = None
+                    if metadata.get("is_spec_dec"):
+                        _unsupported = "speculative decoding"
+                    elif metadata.get("need_pruning"):
+                        _unsupported = "pruning"
+                    elif metadata.get("tree_attention_mask") is not None:
+                        _unsupported = "tree attention"
+                    elif _req_batch > 1:  # graph buffers are batch-1
+                        _unsupported = f"request batch>1 (got {_req_batch})"
+                    else:
+                        mono = self._get_monolithic_pool(requested_uids)
+                        if mono is not None:
+                            mono_slot = mono.acquire()
+                            if mono_slot is None:
+                                mono = None
+                                _unsupported = "a request while every executor replica is busy"
+                        elif getattr(self, "_mono_pool", None) is not None:
+                            # The pool exists, but it cannot serve this layer range.
+                            _unsupported = "a layer range other than this worker's span"
+                    if _unsupported is not None:
+                        self._reject_unsupported(_unsupported)
+                    _normal_iter = iterate_rpc_inference(
                         requested_uids=requested_uids,
                         requested_backends=requested_backends,
                         active_adapter=self._get_active_adapter(metadata),
@@ -939,8 +975,14 @@ class TransformerConnectionHandler(ConnectionHandler):
                         prioritizer=self._prioritizer,
                         points=points,
                         quant_type=self.quant_type,
-                        cross_stage_push_fn=cross_stage_push_microbatch,  # [MBPIPE] Cross-stage streaming (currently disabled)
-                    ):
+                        cross_stage_push_fn=cross_stage_push_microbatch,
+                    )
+                    inference_iter = (
+                        self._mono_iterate(mono, mono_slot, request, requests, session_id, requested_uids, context)
+                        if mono is not None
+                        else _normal_iter
+                    )
+                    async for output_tensors, can_push, step_metadata in inference_iter:
                         handler_step_start = perf_counter()
                         step_id_for_log = (
                             step_metadata.get("step_id", "unknown")
@@ -1193,6 +1235,87 @@ class TransformerConnectionHandler(ConnectionHandler):
                     raise RuntimeError(f"Unexpected event: {event}")
             except Exception as e:
                 logger.exception(e)
+
+    # ------------------------------------------------------------------ monolithic
+    def _reject_unsupported(self, reason: str) -> None:
+        """Fast-only: refuse what the fast path cannot serve, instead of going slow.
+
+        The worker was started to run captured graphs; the standard path is 13-18x
+        slower (31.8-35 tok/s against 445 at four clients), so a silent fallback is
+        indistinguishable from a broken worker. Raising here propagates out of
+        rpc_inference, and hivemind sends it to the caller as P2PHandlerError with
+        this text, so the client fails fast instead of waiting for tokens that would
+        dribble in.
+        """
+        if not self._fast_only or getattr(self, "_mono_pool", None) is None:
+            return  # no fast path on this worker at all: the standard path is all it has
+        raise RuntimeError(
+            f"{UNSUPPORTED_REQUEST}: this worker runs fast-only (BLOOMBEE_FAST_ONLY=1): "
+            f"it cannot serve {reason}; "
+            "send one session per connection (batch=1, one step at a time), or run the "
+            "worker with BLOOMBEE_FAST_ONLY=0 if it must accept this request"
+        )
+
+    def _get_monolithic_pool(self, requested_uids):
+        """Return the replica pool, or None if this worker cannot use the fast path."""
+        if self._monolithic_disabled:
+            return None
+        pool = getattr(self, "_mono_pool", None)
+        if pool is None:
+            self._monolithic_disabled = True  # no fast path on this worker at all
+            return None
+        if len(requested_uids) != len(self.module_backends):
+            # A request for part of this worker's span: the pooled executors own the
+            # whole span, so only the standard path can serve it. Not sticky -- one
+            # such request must not cost every later session its fast path.
+            return None
+        return pool
+
+    async def _mono_iterate(self, pool, slot, request, requests, session_id, requested_uids, context):
+        """Yield (serialized tensors, can_push, metadata) like iterate_rpc_inference."""
+        loop = asyncio.get_running_loop()
+        first = [deserialize_torch_tensor(t) for t in request.tensors] if request.tensors else []
+        token_mode = bool(first) and first[0].dtype in (torch.int64, torch.int32)
+        # The slot is this session's own executor, so no other client can touch its
+        # KV cache or positions. On a CPU worker the executor runs in-process.
+        local = pool.executor(slot) if pool.in_process else None
+        if local is not None:
+            start, stop = local.begin_session, local.end_session
+            step_tokens, step_hidden = local.step_tokens, local.step
+        else:
+            service = pool.service(slot)
+            start, stop, step_tokens, step_hidden = (
+                lambda: service.begin(token_mode), service.end, service.step_tokens, service.step,
+            )
+        try:
+            await loop.run_in_executor(None, start)
+            async for step_request, step_metadata in self._iterate_inference_steps(
+                request, requests, session_id, requested_uids, context
+            ):
+                flat = [deserialize_torch_tensor(t) for t in step_request.tensors]
+                head = flat[0]
+                if head.dtype in (torch.int64, torch.int32):
+                    ids = head.reshape(1, -1).to(torch.int64)
+                    out = await loop.run_in_executor(
+                        None, step_tokens, ids if local is not None else ids.cpu()
+                    )
+                    out = out.reshape(1, -1).to(torch.int64)
+                else:
+                    hidden = head if local is not None else head.detach().to("cpu")
+                    out = await loop.run_in_executor(None, step_hidden, hidden)
+                # The client unpacks (hidden_states, keep_indices, *_), so send both;
+                # keep_indices is only consumed by speculative pruning.
+                keep = torch.arange(64, dtype=torch.int64).unsqueeze(0).expand(out.shape[0], -1).contiguous()
+                tensors = [
+                    serialize_torch_tensor(out.contiguous(), runtime_pb2.CompressionType.NONE),
+                    serialize_torch_tensor(keep, runtime_pb2.CompressionType.NONE),
+                ]
+                yield tensors, bool(step_metadata.get("next_servers")), step_metadata
+        finally:
+            try:
+                stop()
+            finally:
+                pool.release(slot)
 
     async def _iterate_inference_steps(
         self,

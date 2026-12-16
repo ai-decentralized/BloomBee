@@ -341,6 +341,9 @@ class TransformerBackend(ModuleBackend): # hivemind: ModuleBackend.module: nn.Mo
         Chunk-level seam. Returns (output_hidden_states_chunk, new_kvs) or raises
         on failure.
         """
+        if attention_mask is not None and attention_mask.dtype == torch.float32:
+            # SDPA requires bias dtype == query dtype (eager tolerated float32).
+            attention_mask = attention_mask.to(hidden_states_chunk.dtype)
         forward_result = self.module.forward(
             hidden_states_chunk,
             layer_past=layer_past,

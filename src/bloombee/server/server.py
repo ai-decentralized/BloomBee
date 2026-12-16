@@ -96,6 +96,61 @@ offload_logger.setLevel(logging.INFO)
 
 logger = get_logger(__name__)
 
+
+def _release_weight_copy(module_backends, weight_home=None) -> tuple:
+    """Drop the unpacked weight copy of every span; return (MiB freed, tensors dropped).
+
+    The fast path packs its own copy of the span (fused QKV, fused gate|up, one
+    contiguous fp16 buffer per matrix) and never reads the original again, so the
+    worker holds the model twice: once as the modules it was loaded into, once as
+    the packed executor. Dropping the first copy is what lets one node hold a
+    bigger model -- the packed copy is the one that has to stay.
+
+    There are two places to look, because models arrive by two different routes:
+
+    * FlexGen-native blocks (the LLaMA/Qwen/Gemma family) keep nothing in
+      `parameters()` -- those are meta tensors. The master copy lives in
+      `weight_home`, one `ValueHolder` per block whose `val` is the list of that
+      block's tensors on the card. `_pack` fused them into new buffers, so the
+      list is the copy that can go; `clear()` drops it and the allocator takes
+      the memory back.
+    * Everything else (Falcon, Mixtral, DeepSeek) keeps real parameters, moved to
+      the CPU one by one because `PipelineParallelWrapper` has no `.to()`. Its
+      `_param_devices` is rewired to CPU as well, which is the wrapper's existing
+      offload path: a forward then streams the weights back per layer. Slow, but
+      correct, if anything still asks this worker for the standard path.
+    """
+    before = torch.cuda.memory_allocated()
+    moved = 0
+    cpu = torch.device("cpu")
+
+    for backend in module_backends.values():
+        module = getattr(backend, "module", None)
+        if module is None:
+            continue
+        devices = getattr(module, "_param_devices", None)
+        for name, param in list(module.named_parameters()):
+            if param.data.device.type != "cuda":
+                continue  # already off the card, or a meta tensor from the FlexGen loader
+            param.data = param.data.to(cpu, non_blocking=True)
+            moved += 1
+            if devices is not None:
+                devices[name] = cpu
+        if devices:
+            module._cpu_offload = True
+
+    for holder in (weight_home or ()):
+        values = getattr(holder, "val", None)
+        if not values:
+            continue
+        moved += len(values)
+        holder.clear()
+
+    torch.cuda.synchronize()
+    torch.cuda.empty_cache()
+    return (before - torch.cuda.memory_allocated()) / (1 << 20), moved
+
+
 class Server:
     """
     Runs ModuleContainer, periodically checks that the network is balanced,
@@ -281,6 +336,19 @@ class Server:
         self.cache_dir = cache_dir
         self.max_disk_space = max_disk_space
         self.adapters = adapters
+        # [FAST-ONLY] Refuse the impossible combination before loading anything: the
+        # fast path packs plain weights and has no adapter support, so a worker asked
+        # for both would load for a minute and then either ignore the adapters or
+        # fall back to the slow path. Say it now, while it is cheap.
+        if adapters and os.environ.get("BLOOMBEE_MONOLITHIC", "0") == "1" \
+                and os.environ.get("BLOOMBEE_FAST_ONLY", "1") == "1":
+            raise RuntimeError(
+                "adapters are configured, but this worker runs fast-only "
+                "(BLOOMBEE_MONOLITHIC=1 with BLOOMBEE_FAST_ONLY=1, the default): the fast "
+                "path packs the plain weights and has no adapter support. Drop "
+                "BLOOMBEE_MONOLITHIC=1, or set BLOOMBEE_FAST_ONLY=0 to keep the adapters on "
+                "the standard path"
+            )
 
         ##############################################################
         self.env = ExecutionEnv.create(os.path.expanduser("~/.cache/bloombee/flexgen_offload_dir"), device_type=device.type) ##########
@@ -799,6 +867,7 @@ class ModuleContainer(threading.Thread):
             server_info=server_info,
             update_period=update_period,
             expiration=expiration,
+            weight_home=weight_home,
             **kwargs,
         )
 
@@ -819,11 +888,15 @@ class ModuleContainer(threading.Thread):
         session_timeout: float,
         step_timeout: float,
         start: bool,
+        weight_home: Optional[array_1d] = None,
         **kwargs,
     ):
         super().__init__()
 
         self.dht, self.module_backends = dht, module_backends
+        # the FlexGen master weight copy, one ValueHolder per block: the fast path
+        # drops it once its own packed copy exists (see _release_weight_copy)
+        self.weight_home = weight_home
         self.server_info, self.update_period, self.expiration = server_info, update_period, expiration
 
         # Optimize shared memory usage: limit Queue maxsize to reduce /dev/shm peak usage
@@ -851,6 +924,110 @@ class ModuleContainer(threading.Thread):
             )
             for i in range(num_handlers)
         ]
+
+        # [MONOLITHIC] optional graph-captured span executor (lives in this process: CUDA-safe,
+        # handlers are forked and cannot initialize CUDA). Opt-in via BLOOMBEE_MONOLITHIC=1.
+        if os.environ.get("BLOOMBEE_MONOLITHIC", "0") == "1":
+            _skip = None
+            # [FAST-ONLY] A worker with a fast path serves only that path: the
+            # standard path is 13-18x slower, so a silent fallback reads as a hung
+            # worker. Adapters are refused earlier, in Server.__init__, before the
+            # model is read from disk.
+            _fast_only = os.environ.get("BLOOMBEE_FAST_ONLY", "1") == "1"
+            if getattr(server_info, "adapters", ()):
+                _skip = "adapters are configured"
+            else:
+                for _b in self.module_backends.values():
+                    _pol = getattr(getattr(_b, "cache_manager", None), "offloading_policy", None)
+                    if torch.cuda.is_available() and _pol is not None and (
+                        getattr(_pol, "w_cpu_percent", 0) > 0 or getattr(_pol, "w_disk_percent", 0) > 0
+                    ):
+                        _skip = "weight offloading (w_gpu_percent < 100) is enabled"
+                        break
+                    if getattr(_b, "module_shards", None) and len(_b.module_shards) > 1:
+                        _skip = "tensor parallel across several devices"
+                        break
+            if _skip:
+                logger.warning("[MONOLITHIC] disabled: %s; the standard path keeps this feature", _skip)
+            else:
+                try:
+                    from bloombee.server.monolithic import build_pool
+
+                    # One executor (KV cache + graphs) per active session, handed out
+                    # by a process-shared pool. A single shared executor made
+                    # concurrent sessions overwrite each other's KV and positions;
+                    # binding one executor per handler is not enough either, because
+                    # a handler can serve several sessions at once.
+                    _cap = int(os.environ.get("BLOOMBEE_MONO_SESSIONS", "0") or 0)
+                    _replicas = min(_cap if _cap > 0 else 2 * len(self.conn_handlers), 8)
+                    _mono_pool = build_pool(self.module_backends, inference_max_length, replicas=max(2, _replicas))
+                    for _h in self.conn_handlers:
+                        # no CUDA in handlers => the CPU worker drives executors in-process
+                        _h._mono_pool = _mono_pool
+                    logger.info(
+                        "[MONOLITHIC] %d span executor replica(s) for %d handler(s)%s",
+                        len(_mono_pool), len(self.conn_handlers),
+                        " (CPU: executors run in-process)" if _mono_pool.in_process else "",
+                    )
+                    # [FAST-ONLY] The packed executor is now the only copy that
+                    # computes, so the transformers weights may leave the card. A CPU
+                    # worker keeps them: there the executor runs those very layers.
+                    if _fast_only and not _mono_pool.in_process:
+                        _freed_mib, _n_moved = _release_weight_copy(
+                            self.module_backends, self.weight_home
+                        )
+                        logger.info(
+                            "[MONOLITHIC] fast-only: unsupported request types are rejected "
+                            "(BLOOMBEE_FAST_ONLY=0 restores the slow fallback)"
+                        )
+                        logger.info(
+                            "[MONOLITHIC] fast-only: unpacked weight copy dropped, freed %.0f MiB "
+                            "(%d tensors); allocated %.0f MiB, reserved %.0f MiB",
+                            _freed_mib, _n_moved,
+                            torch.cuda.memory_allocated() / (1 << 20),
+                            torch.cuda.memory_reserved() / (1 << 20),
+                        )
+                    elif not _mono_pool.in_process:
+                        logger.info(
+                            "[MONOLITHIC] BLOOMBEE_FAST_ONLY=0: the unpacked weight copy "
+                            "stays on the card and unsupported requests silently take the "
+                            "slow path"
+                        )
+                    # [CHAIN] optional self-driving decode chain (client stays out of the
+                    # per-token loop). Off unless BLOOMBEE_CHAIN_LISTEN is set.
+                    if os.environ.get("BLOOMBEE_CHAIN_LISTEN", "").strip():
+                        from bloombee.server.decode_chain import RowEngine, chain_from_env
+
+                        # The chain draws replicas from the same pool as the RPC
+                        # handlers: each chain connection takes a replica for its
+                        # session and returns it on close, so a chain session never
+                        # shares a KV cache with another client.
+                        _chain_svc = _mono_pool.service(0)
+                        _engine = None
+                        _next = os.environ.get("BLOOMBEE_CHAIN_NEXT", "").strip()
+                        _rows = int(os.environ.get("BLOOMBEE_CHAIN_BATCH", "4"))
+                        # The row engine is driven by token ids, so the stage must both
+                        # embed and apply the head. A tail span of the linear layout
+                        # sees hidden states and owns only the head; giving it an engine
+                        # captured a token graph with no embedding table, and the
+                        # TypeError took the whole monolithic setup down (the chain
+                        # listener never started, so a 2-node chain could not run).
+                        if (_rows > 1 and not _next and not _mono_pool.in_process
+                                and _chain_svc.want_head and _chain_svc.want_embed):
+                            # A standalone head stage can put every session in one
+                            # replay: one KV row per connection, weights read once.
+                            # The chain lives in this (CUDA-capable) process, so the
+                            # engine drives the executor directly: no service queue
+                            # and no CUDA->CPU copy per step.
+                            _chain_exec = _mono_pool.services[0].executor.clone()
+                            _chain_exec.enable_rows(_rows)
+                            _engine = RowEngine(_chain_exec, _rows)
+                            logger.info("[CHAIN] batched row engine: %d rows", _rows)
+                        chain_from_env(
+                            _mono_pool, _chain_svc.want_embed, _chain_svc.want_head, _engine,
+                        )
+                except Exception as _exc:
+                    logger.warning("[MONOLITHIC] unavailable (%s: %s); standard path only", type(_exc).__name__, _exc)
 
         self.runtime = RuntimeWithDeduplicatedPools(self.module_backends, device=None, **kwargs)
 

@@ -1,3 +1,4 @@
+import os
 from typing import Optional, Union
 
 import torch
@@ -125,7 +126,7 @@ def _autoset_attn_impl(config):
     if legacy is not None:
         return legacy(config)
     if getattr(config, "_attn_implementation", None) in (None, "", "auto"):
-        config._attn_implementation = "eager"
+        config._attn_implementation = os.environ.get("BLOOMBEE_ATTN_IMPL", "eager")
     return config
 
 

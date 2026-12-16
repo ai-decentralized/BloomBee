@@ -13,6 +13,7 @@ from hivemind.proto import runtime_pb2
 from hivemind.utils.tensor_descr import BatchTensorDescriptor
 
 from bloombee.client.config import ClientConfig
+from bloombee.constants import UNSUPPORTED_REQUEST
 from bloombee.client.routing import RemoteSequenceManager, maybe_log_traceback
 from bloombee.data_structures import CHAIN_DELIMITER, ModuleUID, RemoteSpanInfo, RPCInfo
 from bloombee.server.handler import TransformerConnectionHandler
@@ -796,6 +797,12 @@ class InferenceSession:
                     self._sequence_manager.on_request_failure(
                         server_session.span.peer_id if server_session is not None else None
                     )
+                    if UNSUPPORTED_REQUEST in str(e):
+                        # A fast-only worker refuses this request by design and will
+                        # refuse it again, so the default endless retry (max_retries
+                        # is inf) would look exactly like a hung worker. Fail the
+                        # caller with the worker's own explanation instead.
+                        raise RuntimeError(str(e)) from e
                     if attempt_no + 1 == self._sequence_manager.config.max_retries:
                         raise
                     delay = self._sequence_manager.get_retry_delay(attempt_no)
