@@ -220,4 +220,3 @@ primary: head_on_edge=False, latency=71.02 ms, bottleneck=10.00 ms, throughputâ‰
 warnings:
 - GPU speed profiles are not marked as measured: mixed_gpu
 - Embedding and output head are tied but live on different workers; two copies of the embedding matrix are accounted for.
-

@@ -158,7 +158,7 @@ def main() -> int:
         "\n".join(lines) + "\n", encoding="utf-8"
     )
     (examples / "cases_details.md").write_text(
-        "\n".join(details) + "\n", encoding="utf-8"
+        "\n".join(details).rstrip() + "\n", encoding="utf-8"
     )
     return 0
 
