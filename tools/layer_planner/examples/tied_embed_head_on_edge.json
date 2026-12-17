@@ -1,0 +1,107 @@
+{
+  "schema_version": 2,
+  "model": {
+    "name": "synthetic-tied-6gib",
+    "dtype": "float16",
+    "hidden_size": 4096,
+    "activation_bytes_per_token": 16384,
+    "embed_weight_bytes": 6442450944,
+    "head_weight_bytes": 6442467328,
+    "tied_embeddings": true,
+    "layers": [
+      {
+        "kind": "dense",
+        "weight_bytes": 1073741824,
+        "kv_bytes_per_token": 1024
+      },
+      {
+        "kind": "dense",
+        "weight_bytes": 1073741824,
+        "kv_bytes_per_token": 1024
+      },
+      {
+        "kind": "dense",
+        "weight_bytes": 1073741824,
+        "kv_bytes_per_token": 1024
+      },
+      {
+        "kind": "dense",
+        "weight_bytes": 1073741824,
+        "kv_bytes_per_token": 1024
+      },
+      {
+        "kind": "dense",
+        "weight_bytes": 1073741824,
+        "kv_bytes_per_token": 1024
+      },
+      {
+        "kind": "dense",
+        "weight_bytes": 1073741824,
+        "kv_bytes_per_token": 1024
+      }
+    ]
+  },
+  "gpu_profiles": {
+    "dense_gpu": {
+      "source": "estimated",
+      "layer_ms": {
+        "dense": 1.0
+      },
+      "embed_ms": 0.1,
+      "head_ms": 0.3
+    }
+  },
+  "cluster": {
+    "bootstrap": "/ip4/10.0.0.1/tcp/31340/p2p/REPLACE_ME",
+    "dht_prefix": "bb",
+    "chain_port": 32801,
+    "dht_port": 31341,
+    "nodes": [
+      {
+        "id": "n01",
+        "ip": "10.0.0.10",
+        "vram_mb": 8192,
+        "gpu_profile": "dense_gpu",
+        "reserve_mb": 256,
+        "workspace_mb": 512
+      },
+      {
+        "id": "n02",
+        "ip": "10.0.0.11",
+        "vram_mb": 8192,
+        "gpu_profile": "dense_gpu",
+        "reserve_mb": 256,
+        "workspace_mb": 512
+      }
+    ]
+  },
+  "network": {
+    "default_rtt_ms": 0.42,
+    "default_bandwidth_bps": 940000000,
+    "rtt_ms": {
+      "n01->n02": 0.42,
+      "n02->n01": 0.42
+    },
+    "bandwidth_bps": {
+      "n01->n02": 940000000,
+      "n02->n01": 940000000
+    }
+  },
+  "workload": {
+    "context_length": 2048,
+    "sessions": 1
+  },
+  "policy": {
+    "objective": "latency",
+    "require_one_fault": false,
+    "min_gpu_utilization": 0.0,
+    "recovery_min_throughput_ratio": 0.0
+  },
+  "runtime": {
+    "min_replicas": 2,
+    "main_order_evaluations": 120,
+    "recovery_order_evaluations": 30,
+    "exhaustive_order_limit": 5,
+    "random_seed": 0
+  }
+}

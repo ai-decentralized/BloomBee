@@ -1,0 +1,465 @@
+{
+  "schema_version": 2,
+  "model": {
+    "name": "google/gemma-4-31B-it",
+    "dtype": "float16",
+    "hidden_size": 5376,
+    "activation_bytes_per_token": 21504,
+    "embed_weight_bytes": 2818572288,
+    "head_weight_bytes": 2818593792,
+    "tied_embeddings": true,
+    "layers": [
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "full",
+        "weight_bytes": 1068000000,
+        "kv_bytes_per_token": 65536
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "full",
+        "weight_bytes": 1068000000,
+        "kv_bytes_per_token": 65536
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "full",
+        "weight_bytes": 1068000000,
+        "kv_bytes_per_token": 65536
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "full",
+        "weight_bytes": 1068000000,
+        "kv_bytes_per_token": 65536
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "full",
+        "weight_bytes": 1068000000,
+        "kv_bytes_per_token": 65536
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "full",
+        "weight_bytes": 1068000000,
+        "kv_bytes_per_token": 65536
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "full",
+        "weight_bytes": 1068000000,
+        "kv_bytes_per_token": 65536
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "full",
+        "weight_bytes": 1068000000,
+        "kv_bytes_per_token": 65536
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "full",
+        "weight_bytes": 1068000000,
+        "kv_bytes_per_token": 65536
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "sliding",
+        "weight_bytes": 914000000,
+        "kv_bytes_per_token": 32768
+      },
+      {
+        "kind": "full",
+        "weight_bytes": 1068000000,
+        "kv_bytes_per_token": 65536
+      }
+    ]
+  },
+  "gpu_profiles": {
+    "rtx4060ti_8gb": {
+      "source": "estimated",
+      "layer_ms": {
+        "sliding": 4.2,
+        "full": 4.9
+      },
+      "embed_ms": 0.05,
+      "head_ms": 1.2
+    },
+    "rtx4090_24gb": {
+      "source": "estimated",
+      "layer_ms": {
+        "sliding": 1.5,
+        "full": 1.8
+      },
+      "embed_ms": 0.02,
+      "head_ms": 0.45
+    },
+    "rtx4070_12gb": {
+      "source": "estimated",
+      "layer_ms": {
+        "sliding": 2.8,
+        "full": 3.2
+      },
+      "embed_ms": 0.04,
+      "head_ms": 0.8
+    },
+    "rtx3060_12gb": {
+      "source": "estimated",
+      "layer_ms": {
+        "sliding": 7.0,
+        "full": 8.0
+      },
+      "embed_ms": 0.08,
+      "head_ms": 2.0
+    }
+  },
+  "cluster": {
+    "bootstrap": "/ip4/10.0.0.1/tcp/31340/p2p/REPLACE_ME",
+    "dht_prefix": "bb",
+    "chain_port": 32801,
+    "dht_port": 31341,
+    "nodes": [
+      {
+        "id": "a1",
+        "ip": "10.0.0.21",
+        "vram_mb": 16384,
+        "gpu_profile": "rtx4070_12gb",
+        "reserve_mb": 256,
+        "workspace_mb": 512
+      },
+      {
+        "id": "b1",
+        "ip": "10.0.0.31",
+        "vram_mb": 16384,
+        "gpu_profile": "rtx4070_12gb",
+        "reserve_mb": 256,
+        "workspace_mb": 512
+      },
+      {
+        "id": "a2",
+        "ip": "10.0.0.22",
+        "vram_mb": 16384,
+        "gpu_profile": "rtx4070_12gb",
+        "reserve_mb": 256,
+        "workspace_mb": 512
+      },
+      {
+        "id": "b2",
+        "ip": "10.0.0.32",
+        "vram_mb": 16384,
+        "gpu_profile": "rtx4070_12gb",
+        "reserve_mb": 256,
+        "workspace_mb": 512
+      },
+      {
+        "id": "a3",
+        "ip": "10.0.0.23",
+        "vram_mb": 16384,
+        "gpu_profile": "rtx4070_12gb",
+        "reserve_mb": 256,
+        "workspace_mb": 512
+      }
+    ]
+  },
+  "network": {
+    "default_rtt_ms": 0.35,
+    "default_bandwidth_bps": 940000000,
+    "rtt_ms": {
+      "a1->b1": 3.0,
+      "a1->a2": 0.35,
+      "a1->b2": 3.0,
+      "a1->a3": 0.35,
+      "b1->a1": 3.0,
+      "b1->a2": 3.0,
+      "b1->b2": 0.35,
+      "b1->a3": 3.0,
+      "a2->a1": 0.35,
+      "a2->b1": 3.0,
+      "a2->b2": 3.0,
+      "a2->a3": 0.35,
+      "b2->a1": 3.0,
+      "b2->b1": 0.35,
+      "b2->a2": 3.0,
+      "b2->a3": 3.0,
+      "a3->a1": 0.35,
+      "a3->b1": 3.0,
+      "a3->a2": 0.35,
+      "a3->b2": 3.0
+    },
+    "bandwidth_bps": {
+      "a1->b1": 940000000,
+      "a1->a2": 940000000,
+      "a1->b2": 940000000,
+      "a1->a3": 940000000,
+      "b1->a1": 940000000,
+      "b1->a2": 940000000,
+      "b1->b2": 940000000,
+      "b1->a3": 940000000,
+      "a2->a1": 940000000,
+      "a2->b1": 940000000,
+      "a2->b2": 940000000,
+      "a2->a3": 940000000,
+      "b2->a1": 940000000,
+      "b2->b1": 940000000,
+      "b2->a2": 940000000,
+      "b2->a3": 940000000,
+      "a3->a1": 940000000,
+      "a3->b1": 940000000,
+      "a3->a2": 940000000,
+      "a3->b2": 940000000
+    }
+  },
+  "workload": {
+    "context_length": 2048,
+    "sessions": 1
+  },
+  "policy": {
+    "objective": "latency",
+    "require_one_fault": false,
+    "min_gpu_utilization": 0.0,
+    "recovery_min_throughput_ratio": 0.0
+  },
+  "runtime": {
+    "min_replicas": 2,
+    "main_order_evaluations": 120,
+    "recovery_order_evaluations": 30,
+    "exhaustive_order_limit": 5,
+    "random_seed": 0
+  }
+}

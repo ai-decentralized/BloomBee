@@ -1,0 +1,159 @@
+{
+  "schema_version": 2,
+  "feasible": true,
+  "errors": [],
+  "warnings": [
+    "GPU speed profiles are not marked as measured: dense_gpu"
+  ],
+  "model": {
+    "name": "synthetic-tied-6gib",
+    "layers": 6
+  },
+  "policy": {
+    "objective": "latency",
+    "require_one_fault": false,
+    "min_gpu_utilization": 0.0,
+    "recovery_min_throughput_ratio": 0.0
+  },
+  "primary": {
+    "objective": "latency",
+    "head_on_edge": true,
+    "sessions": 1,
+    "replicas": 2,
+    "context_length": 2048,
+    "latency_ms": 7.098876595744681,
+    "bottleneck_ms": 5.0,
+    "throughput_est_tps": 140.8673592944883,
+    "network_capacity_tps": 7171.630859375,
+    "min_gpu_utilization": 0.7121975806451613,
+    "max_gpu_utilization": 0.9682479366179435,
+    "min_gpu_utilization_of_total": 0.68994140625,
+    "max_gpu_utilization_of_total": 0.9379901885986328,
+    "network_measured": true,
+    "model": "synthetic-tied-6gib",
+    "stages": [
+      {
+        "node_id": "n01",
+        "ip": "10.0.0.10",
+        "block_indices": "0:1",
+        "start": 0,
+        "end": 1,
+        "num_layers": 1,
+        "owns_embed": true,
+        "owns_head": true,
+        "memory": {
+          "layer_weights_bytes": 1073741824,
+          "kv_bytes": 4194304,
+          "workspace_bytes": 536870912,
+          "extras_bytes": 6442467328,
+          "gpu_used_bytes": 8057274368,
+          "vram_bytes": 8589934592,
+          "usable_vram_bytes": 8321499136,
+          "gpu_utilization": 0.9682479366179435,
+          "gpu_utilization_of_total": 0.9379901885986328
+        },
+        "timing_ms": {
+          "decode": 1.0,
+          "comp": 1.4,
+          "hop": 0.0,
+          "latency": 1.4
+        },
+        "chain": {
+          "listen": "0.0.0.0:32801",
+          "next": "10.0.0.11:32801"
+        },
+        "worker_args": [
+          "--block_indices",
+          "0:1",
+          "--batch_size",
+          "1",
+          "--inference_max_length",
+          "2048",
+          "--torch_dtype",
+          "float16",
+          "--dht_prefix",
+          "bb",
+          "--host_maddrs",
+          "/ip4/0.0.0.0/tcp/31341",
+          "--announce_maddrs",
+          "/ip4/10.0.0.10/tcp/31341",
+          "--initial_peers",
+          "/ip4/10.0.0.1/tcp/31340/p2p/REPLACE_ME"
+        ],
+        "env": {
+          "BLOOMBEE_MONOLITHIC": "1",
+          "BLOOMBEE_FAST_ONLY": "1",
+          "BLOOMBEE_CHAIN_LISTEN": "0.0.0.0:32801",
+          "BLOOMBEE_CHAIN_BATCH": "1",
+          "BLOOMBEE_MONO_SESSIONS": "2",
+          "BLOOMBEE_HEAD_ON_EDGE": "1",
+          "BLOOMBEE_CHAIN_NEXT": "10.0.0.11:32801"
+        }
+      },
+      {
+        "node_id": "n02",
+        "ip": "10.0.0.11",
+        "block_indices": "1:6",
+        "start": 1,
+        "end": 6,
+        "num_layers": 5,
+        "owns_embed": false,
+        "owns_head": false,
+        "memory": {
+          "layer_weights_bytes": 5368709120,
+          "kv_bytes": 20971520,
+          "workspace_bytes": 536870912,
+          "extras_bytes": 0,
+          "gpu_used_bytes": 5926551552,
+          "vram_bytes": 8589934592,
+          "usable_vram_bytes": 8321499136,
+          "gpu_utilization": 0.7121975806451613,
+          "gpu_utilization_of_total": 0.68994140625
+        },
+        "timing_ms": {
+          "decode": 5.0,
+          "comp": 5.0,
+          "hop": 0.6988765957446809,
+          "latency": 5.6988765957446805
+        },
+        "chain": {
+          "listen": "0.0.0.0:32801",
+          "next": null
+        },
+        "worker_args": [
+          "--block_indices",
+          "1:6",
+          "--batch_size",
+          "1",
+          "--inference_max_length",
+          "2048",
+          "--torch_dtype",
+          "float16",
+          "--dht_prefix",
+          "bb",
+          "--host_maddrs",
+          "/ip4/0.0.0.0/tcp/31341",
+          "--announce_maddrs",
+          "/ip4/10.0.0.11/tcp/31341",
+          "--initial_peers",
+          "/ip4/10.0.0.1/tcp/31340/p2p/REPLACE_ME"
+        ],
+        "env": {
+          "BLOOMBEE_MONOLITHIC": "1",
+          "BLOOMBEE_FAST_ONLY": "1",
+          "BLOOMBEE_CHAIN_LISTEN": "0.0.0.0:32801",
+          "BLOOMBEE_CHAIN_BATCH": "1",
+          "BLOOMBEE_MONO_SESSIONS": "2",
+          "BLOOMBEE_HEAD_ON_EDGE": "1"
+        }
+      }
+    ]
+  },
+  "recovery": {},
+  "solve_time_s": 9.100500028580427e-05,
+  "validation": {
+    "ok": true,
+    "checks": 41,
+    "errors": []
+  }
+}

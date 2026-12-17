@@ -1,0 +1,28 @@
+{
+  "schema_version": 2,
+  "feasible": false,
+  "errors": [
+    "No feasible primary placement for the requested policy."
+  ],
+  "warnings": [],
+  "model": {
+    "name": "google/gemma-4-31B-it",
+    "layers": 60
+  },
+  "policy": {
+    "objective": "throughput",
+    "require_one_fault": true,
+    "min_gpu_utilization": 0.9,
+    "recovery_min_throughput_ratio": 0.0
+  },
+  "primary": null,
+  "recovery": {},
+  "solve_time_s": 0.004198141999950167,
+  "validation": {
+    "ok": false,
+    "checks": 1,
+    "errors": [
+      "result is infeasible (no primary plan)"
+    ]
+  }
+}

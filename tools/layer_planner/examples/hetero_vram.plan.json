@@ -1,0 +1,508 @@
+{
+  "schema_version": 2,
+  "feasible": true,
+  "errors": [],
+  "warnings": [
+    "GPU speed profiles are not marked as measured: rtx3060_12gb, rtx4060ti_8gb, rtx4070_12gb, rtx4090_24gb",
+    "Embedding and output head are tied but live on different workers; two copies of the embedding matrix are accounted for."
+  ],
+  "model": {
+    "name": "google/gemma-4-31B-it",
+    "layers": 60
+  },
+  "policy": {
+    "objective": "throughput",
+    "require_one_fault": false,
+    "min_gpu_utilization": 0.0,
+    "recovery_min_throughput_ratio": 0.0
+  },
+  "primary": {
+    "objective": "throughput",
+    "head_on_edge": false,
+    "sessions": 4,
+    "replicas": 4,
+    "context_length": 2048,
+    "latency_ms": 163.47156595744664,
+    "bottleneck_ms": 22.799999999999983,
+    "throughput_est_tps": 24.469087186949942,
+    "network_capacity_tps": 5464.099702380952,
+    "min_gpu_utilization": 0.36014835747124635,
+    "max_gpu_utilization": 0.9844548010057018,
+    "min_gpu_utilization_of_total": 0.35827258477608365,
+    "max_gpu_utilization_of_total": 0.9536905884742737,
+    "network_measured": true,
+    "model": "google/gemma-4-31B-it",
+    "stages": [
+      {
+        "node_id": "n04",
+        "ip": "10.0.0.13",
+        "block_indices": "0:4",
+        "start": 0,
+        "end": 4,
+        "num_layers": 4,
+        "owns_embed": true,
+        "owns_head": false,
+        "memory": {
+          "layer_weights_bytes": 3656000000,
+          "kv_bytes": 1073741824,
+          "workspace_bytes": 643825664,
+          "extras_bytes": 2818572288,
+          "gpu_used_bytes": 8192139776,
+          "vram_bytes": 8589934592,
+          "usable_vram_bytes": 8321499136,
+          "gpu_utilization": 0.9844548010057018,
+          "gpu_utilization_of_total": 0.9536905884742737
+        },
+        "timing_ms": {
+          "decode": 16.8,
+          "comp": 16.85,
+          "hop": 0.0,
+          "latency": 16.85
+        },
+        "chain": {
+          "listen": "0.0.0.0:32801",
+          "next": "10.0.0.16:32801"
+        },
+        "worker_args": [
+          "--block_indices",
+          "0:4",
+          "--batch_size",
+          "1",
+          "--inference_max_length",
+          "2048",
+          "--torch_dtype",
+          "float16",
+          "--dht_prefix",
+          "bb",
+          "--host_maddrs",
+          "/ip4/0.0.0.0/tcp/31341",
+          "--announce_maddrs",
+          "/ip4/10.0.0.13/tcp/31341",
+          "--initial_peers",
+          "/ip4/10.0.0.1/tcp/31340/p2p/REPLACE_ME"
+        ],
+        "env": {
+          "BLOOMBEE_MONOLITHIC": "1",
+          "BLOOMBEE_FAST_ONLY": "1",
+          "BLOOMBEE_CHAIN_LISTEN": "0.0.0.0:32801",
+          "BLOOMBEE_CHAIN_BATCH": "1",
+          "BLOOMBEE_MONO_SESSIONS": "4",
+          "BLOOMBEE_HEAD_ON_EDGE": "0",
+          "BLOOMBEE_CHAIN_NEXT": "10.0.0.16:32801"
+        }
+      },
+      {
+        "node_id": "n07",
+        "ip": "10.0.0.16",
+        "block_indices": "4:18",
+        "start": 4,
+        "end": 18,
+        "num_layers": 14,
+        "owns_embed": false,
+        "owns_head": false,
+        "memory": {
+          "layer_weights_bytes": 13258000000,
+          "kv_bytes": 4563402752,
+          "workspace_bytes": 643825664,
+          "extras_bytes": 0,
+          "gpu_used_bytes": 18465228416,
+          "vram_bytes": 25769803776,
+          "usable_vram_bytes": 25501368320,
+          "gpu_utilization": 0.7240877502842953,
+          "gpu_utilization_of_total": 0.7165451695521673
+        },
+        "timing_ms": {
+          "decode": 21.900000000000002,
+          "comp": 21.900000000000002,
+          "hop": 0.6030808510638297,
+          "latency": 22.50308085106383
+        },
+        "chain": {
+          "listen": "0.0.0.0:32801",
+          "next": "10.0.0.15:32801"
+        },
+        "worker_args": [
+          "--block_indices",
+          "4:18",
+          "--batch_size",
+          "1",
+          "--inference_max_length",
+          "2048",
+          "--torch_dtype",
+          "float16",
+          "--dht_prefix",
+          "bb",
+          "--host_maddrs",
+          "/ip4/0.0.0.0/tcp/31341",
+          "--announce_maddrs",
+          "/ip4/10.0.0.16/tcp/31341",
+          "--initial_peers",
+          "/ip4/10.0.0.1/tcp/31340/p2p/REPLACE_ME"
+        ],
+        "env": {
+          "BLOOMBEE_MONOLITHIC": "1",
+          "BLOOMBEE_FAST_ONLY": "1",
+          "BLOOMBEE_CHAIN_LISTEN": "0.0.0.0:32801",
+          "BLOOMBEE_CHAIN_BATCH": "1",
+          "BLOOMBEE_MONO_SESSIONS": "4",
+          "BLOOMBEE_HEAD_ON_EDGE": "0",
+          "BLOOMBEE_CHAIN_NEXT": "10.0.0.15:32801"
+        }
+      },
+      {
+        "node_id": "n06",
+        "ip": "10.0.0.15",
+        "block_indices": "18:26",
+        "start": 18,
+        "end": 26,
+        "num_layers": 8,
+        "owns_embed": false,
+        "owns_head": false,
+        "memory": {
+          "layer_weights_bytes": 7466000000,
+          "kv_bytes": 2415919104,
+          "workspace_bytes": 643825664,
+          "extras_bytes": 0,
+          "gpu_used_bytes": 10525744768,
+          "vram_bytes": 17179869184,
+          "usable_vram_bytes": 16911433728,
+          "gpu_utilization": 0.6224040455288358,
+          "gpu_utilization_of_total": 0.6126789823174477
+        },
+        "timing_ms": {
+          "decode": 22.799999999999983,
+          "comp": 22.799999999999983,
+          "hop": 0.6030808510638297,
+          "latency": 23.403080851063812
+        },
+        "chain": {
+          "listen": "0.0.0.0:32801",
+          "next": "10.0.0.14:32801"
+        },
+        "worker_args": [
+          "--block_indices",
+          "18:26",
+          "--batch_size",
+          "1",
+          "--inference_max_length",
+          "2048",
+          "--torch_dtype",
+          "float16",
+          "--dht_prefix",
+          "bb",
+          "--host_maddrs",
+          "/ip4/0.0.0.0/tcp/31341",
+          "--announce_maddrs",
+          "/ip4/10.0.0.15/tcp/31341",
+          "--initial_peers",
+          "/ip4/10.0.0.1/tcp/31340/p2p/REPLACE_ME"
+        ],
+        "env": {
+          "BLOOMBEE_MONOLITHIC": "1",
+          "BLOOMBEE_FAST_ONLY": "1",
+          "BLOOMBEE_CHAIN_LISTEN": "0.0.0.0:32801",
+          "BLOOMBEE_CHAIN_BATCH": "1",
+          "BLOOMBEE_MONO_SESSIONS": "4",
+          "BLOOMBEE_HEAD_ON_EDGE": "0",
+          "BLOOMBEE_CHAIN_NEXT": "10.0.0.14:32801"
+        }
+      },
+      {
+        "node_id": "n05",
+        "ip": "10.0.0.14",
+        "block_indices": "26:34",
+        "start": 26,
+        "end": 34,
+        "num_layers": 8,
+        "owns_embed": false,
+        "owns_head": false,
+        "memory": {
+          "layer_weights_bytes": 7466000000,
+          "kv_bytes": 2415919104,
+          "workspace_bytes": 643825664,
+          "extras_bytes": 0,
+          "gpu_used_bytes": 10525744768,
+          "vram_bytes": 12884901888,
+          "usable_vram_bytes": 12616466432,
+          "gpu_utilization": 0.8342862737939712,
+          "gpu_utilization_of_total": 0.8169053097565969
+        },
+        "timing_ms": {
+          "decode": 22.799999999999983,
+          "comp": 22.799999999999983,
+          "hop": 0.6030808510638297,
+          "latency": 23.403080851063812
+        },
+        "chain": {
+          "listen": "0.0.0.0:32801",
+          "next": "10.0.0.17:32801"
+        },
+        "worker_args": [
+          "--block_indices",
+          "26:34",
+          "--batch_size",
+          "1",
+          "--inference_max_length",
+          "2048",
+          "--torch_dtype",
+          "float16",
+          "--dht_prefix",
+          "bb",
+          "--host_maddrs",
+          "/ip4/0.0.0.0/tcp/31341",
+          "--announce_maddrs",
+          "/ip4/10.0.0.14/tcp/31341",
+          "--initial_peers",
+          "/ip4/10.0.0.1/tcp/31340/p2p/REPLACE_ME"
+        ],
+        "env": {
+          "BLOOMBEE_MONOLITHIC": "1",
+          "BLOOMBEE_FAST_ONLY": "1",
+          "BLOOMBEE_CHAIN_LISTEN": "0.0.0.0:32801",
+          "BLOOMBEE_CHAIN_BATCH": "1",
+          "BLOOMBEE_MONO_SESSIONS": "4",
+          "BLOOMBEE_HEAD_ON_EDGE": "0",
+          "BLOOMBEE_CHAIN_NEXT": "10.0.0.17:32801"
+        }
+      },
+      {
+        "node_id": "n08",
+        "ip": "10.0.0.17",
+        "block_indices": "34:48",
+        "start": 34,
+        "end": 48,
+        "num_layers": 14,
+        "owns_embed": false,
+        "owns_head": false,
+        "memory": {
+          "layer_weights_bytes": 13258000000,
+          "kv_bytes": 4563402752,
+          "workspace_bytes": 643825664,
+          "extras_bytes": 0,
+          "gpu_used_bytes": 18465228416,
+          "vram_bytes": 51539607552,
+          "usable_vram_bytes": 51271172096,
+          "gpu_utilization": 0.36014835747124635,
+          "gpu_utilization_of_total": 0.35827258477608365
+        },
+        "timing_ms": {
+          "decode": 21.89999999999999,
+          "comp": 21.89999999999999,
+          "hop": 0.6030808510638297,
+          "latency": 22.50308085106382
+        },
+        "chain": {
+          "listen": "0.0.0.0:32801",
+          "next": "10.0.0.12:32801"
+        },
+        "worker_args": [
+          "--block_indices",
+          "34:48",
+          "--batch_size",
+          "1",
+          "--inference_max_length",
+          "2048",
+          "--torch_dtype",
+          "float16",
+          "--dht_prefix",
+          "bb",
+          "--host_maddrs",
+          "/ip4/0.0.0.0/tcp/31341",
+          "--announce_maddrs",
+          "/ip4/10.0.0.17/tcp/31341",
+          "--initial_peers",
+          "/ip4/10.0.0.1/tcp/31340/p2p/REPLACE_ME"
+        ],
+        "env": {
+          "BLOOMBEE_MONOLITHIC": "1",
+          "BLOOMBEE_FAST_ONLY": "1",
+          "BLOOMBEE_CHAIN_LISTEN": "0.0.0.0:32801",
+          "BLOOMBEE_CHAIN_BATCH": "1",
+          "BLOOMBEE_MONO_SESSIONS": "4",
+          "BLOOMBEE_HEAD_ON_EDGE": "0",
+          "BLOOMBEE_CHAIN_NEXT": "10.0.0.12:32801"
+        }
+      },
+      {
+        "node_id": "n03",
+        "ip": "10.0.0.12",
+        "block_indices": "48:52",
+        "start": 48,
+        "end": 52,
+        "num_layers": 4,
+        "owns_embed": false,
+        "owns_head": false,
+        "memory": {
+          "layer_weights_bytes": 3656000000,
+          "kv_bytes": 1073741824,
+          "workspace_bytes": 643825664,
+          "extras_bytes": 0,
+          "gpu_used_bytes": 5373567488,
+          "vram_bytes": 8589934592,
+          "usable_vram_bytes": 8321499136,
+          "gpu_utilization": 0.6457451235863471,
+          "gpu_utilization_of_total": 0.6255655884742737
+        },
+        "timing_ms": {
+          "decode": 16.799999999999955,
+          "comp": 16.799999999999955,
+          "hop": 0.6030808510638297,
+          "latency": 17.403080851063784
+        },
+        "chain": {
+          "listen": "0.0.0.0:32801",
+          "next": "10.0.0.11:32801"
+        },
+        "worker_args": [
+          "--block_indices",
+          "48:52",
+          "--batch_size",
+          "1",
+          "--inference_max_length",
+          "2048",
+          "--torch_dtype",
+          "float16",
+          "--dht_prefix",
+          "bb",
+          "--host_maddrs",
+          "/ip4/0.0.0.0/tcp/31341",
+          "--announce_maddrs",
+          "/ip4/10.0.0.12/tcp/31341",
+          "--initial_peers",
+          "/ip4/10.0.0.1/tcp/31340/p2p/REPLACE_ME"
+        ],
+        "env": {
+          "BLOOMBEE_MONOLITHIC": "1",
+          "BLOOMBEE_FAST_ONLY": "1",
+          "BLOOMBEE_CHAIN_LISTEN": "0.0.0.0:32801",
+          "BLOOMBEE_CHAIN_BATCH": "1",
+          "BLOOMBEE_MONO_SESSIONS": "4",
+          "BLOOMBEE_HEAD_ON_EDGE": "0",
+          "BLOOMBEE_CHAIN_NEXT": "10.0.0.11:32801"
+        }
+      },
+      {
+        "node_id": "n02",
+        "ip": "10.0.0.11",
+        "block_indices": "52:57",
+        "start": 52,
+        "end": 57,
+        "num_layers": 5,
+        "owns_embed": false,
+        "owns_head": false,
+        "memory": {
+          "layer_weights_bytes": 4724000000,
+          "kv_bytes": 1610612736,
+          "workspace_bytes": 643825664,
+          "extras_bytes": 0,
+          "gpu_used_bytes": 6978438400,
+          "vram_bytes": 8589934592,
+          "usable_vram_bytes": 8321499136,
+          "gpu_utilization": 0.8386035119333575,
+          "gpu_utilization_of_total": 0.8123971521854401
+        },
+        "timing_ms": {
+          "decode": 21.69999999999996,
+          "comp": 21.69999999999996,
+          "hop": 0.6030808510638297,
+          "latency": 22.30308085106379
+        },
+        "chain": {
+          "listen": "0.0.0.0:32801",
+          "next": "10.0.0.10:32801"
+        },
+        "worker_args": [
+          "--block_indices",
+          "52:57",
+          "--batch_size",
+          "1",
+          "--inference_max_length",
+          "2048",
+          "--torch_dtype",
+          "float16",
+          "--dht_prefix",
+          "bb",
+          "--host_maddrs",
+          "/ip4/0.0.0.0/tcp/31341",
+          "--announce_maddrs",
+          "/ip4/10.0.0.11/tcp/31341",
+          "--initial_peers",
+          "/ip4/10.0.0.1/tcp/31340/p2p/REPLACE_ME"
+        ],
+        "env": {
+          "BLOOMBEE_MONOLITHIC": "1",
+          "BLOOMBEE_FAST_ONLY": "1",
+          "BLOOMBEE_CHAIN_LISTEN": "0.0.0.0:32801",
+          "BLOOMBEE_CHAIN_BATCH": "1",
+          "BLOOMBEE_MONO_SESSIONS": "4",
+          "BLOOMBEE_HEAD_ON_EDGE": "0",
+          "BLOOMBEE_CHAIN_NEXT": "10.0.0.10:32801"
+        }
+      },
+      {
+        "node_id": "n01",
+        "ip": "10.0.0.10",
+        "block_indices": "57:60",
+        "start": 57,
+        "end": 60,
+        "num_layers": 3,
+        "owns_embed": false,
+        "owns_head": true,
+        "memory": {
+          "layer_weights_bytes": 2896000000,
+          "kv_bytes": 1073741824,
+          "workspace_bytes": 643825664,
+          "extras_bytes": 2818593792,
+          "gpu_used_bytes": 7432161280,
+          "vram_bytes": 8589934592,
+          "usable_vram_bytes": 8321499136,
+          "gpu_utilization": 0.893127687515751,
+          "gpu_utilization_of_total": 0.8652174472808838
+        },
+        "timing_ms": {
+          "decode": 13.299999999999955,
+          "comp": 14.499999999999954,
+          "hop": 0.6030808510638297,
+          "latency": 15.103080851063783
+        },
+        "chain": {
+          "listen": "0.0.0.0:32801",
+          "next": null
+        },
+        "worker_args": [
+          "--block_indices",
+          "57:60",
+          "--batch_size",
+          "1",
+          "--inference_max_length",
+          "2048",
+          "--torch_dtype",
+          "float16",
+          "--dht_prefix",
+          "bb",
+          "--host_maddrs",
+          "/ip4/0.0.0.0/tcp/31341",
+          "--announce_maddrs",
+          "/ip4/10.0.0.10/tcp/31341",
+          "--initial_peers",
+          "/ip4/10.0.0.1/tcp/31340/p2p/REPLACE_ME"
+        ],
+        "env": {
+          "BLOOMBEE_MONOLITHIC": "1",
+          "BLOOMBEE_FAST_ONLY": "1",
+          "BLOOMBEE_CHAIN_LISTEN": "0.0.0.0:32801",
+          "BLOOMBEE_CHAIN_BATCH": "1",
+          "BLOOMBEE_MONO_SESSIONS": "4",
+          "BLOOMBEE_HEAD_ON_EDGE": "0"
+        }
+      }
+    ]
+  },
+  "recovery": {},
+  "solve_time_s": 0.5896438439995109,
+  "validation": {
+    "ok": true,
+    "checks": 125,
+    "errors": []
+  }
+}
