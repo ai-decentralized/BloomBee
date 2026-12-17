@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bloombee-layer-planner"
+version = "0.2.0"
+description = "Layer placement planner for the BloomBee fast decode chain"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+bloombee-plan = "layer_planner.cli:main"
+bloombee-collect = "layer_planner.profiler.cli:main"
+
+[tool.setuptools]
+packages = ["layer_planner", "layer_planner.profiler"]
